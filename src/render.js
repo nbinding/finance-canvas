@@ -35,13 +35,13 @@ export function frameTitle(frame) {
 }
 
 // ---------- cards ----------
-export function card(item, { horizontal = false } = {}) {
+export function card(item, { horizontal = false, showTier = false } = {}) {
   const meta = [per(item.frequency), item.nextDate ? (item.frequency === 'once' ? 'on ' : 'next ') + fmtDate(item.nextDate) : '', item.endDate ? 'until ' + fmtDate(item.endDate) : ''].filter(Boolean).join(' · ');
   const status = item.status === 'proposed' ? 'Suggested' : item.status === 'cancelled' ? 'Cancelled' : '';
   return `<li class="fc-card${horizontal ? ' fc-card--h' : ''}" data-item="${esc(item.id)}" data-status="${esc(item.status)}" tabindex="0"
     aria-label="${esc(item.name)}, ${esc(money(item.amount))} ${esc(per(item.frequency))}${status ? ', ' + status : ''}">
     <div class="fc-card__top">${STATUS_MARK[item.status] || ''}<span class="fc-card__name">${esc(item.name)}</span><span class="fc-card__amt">${esc(money(item.amount))}</span></div>
-    <div class="fc-card__meta">${esc(meta)}${item.parts?.length ? `<span class="fc-src">${item.parts.length} parts</span>` : ''}${item.source !== 'manual' ? `<span class="fc-src">${esc(SOURCES[item.source])}</span>` : ''}</div>
+    <div class="fc-card__meta">${showTier ? `<span class="fc-tier-tag">${esc(tierById(item.tier)?.label || '')}</span>` : ''}${esc(meta)}${item.parts?.length ? `<span class="fc-src">${item.parts.length} parts</span>` : ''}${item.source !== 'manual' ? `<span class="fc-src">${esc(SOURCES[item.source])}</span>` : ''}</div>
     ${item.status === 'proposed' ? `${item.reason ? `<p class="fc-card__reason">${esc(item.reason)}</p>` : ''}
       <div class="fc-card__actions edit-only"><button class="fc-mini fc-mini--solid" data-act="confirm">${ICONS.check}Confirm</button><button class="fc-mini" data-act="dismiss">Dismiss</button></div>` : ''}
     ${item.status === 'cancelled' ? '<p class="fc-card__reason">Cancelled. Check the next payment doesn’t go out.</p>' : ''}
@@ -51,10 +51,10 @@ export function card(item, { horizontal = false } = {}) {
 // Suggestions first, so they're seen; cancelled last; then biggest monthly cost first.
 const sortItems = list => [...list].sort((a, b) => (b.status === 'proposed') - (a.status === 'proposed') || (a.status === 'cancelled') - (b.status === 'cancelled') || monthly(b) - monthly(a) || b.amount - a.amount);
 
-function listBody(items, frame, emptyText, addLabel, addAct) {
+function listBody(items, frame, emptyText, addLabel, addAct, { showTier = false } = {}) {
   const horizontal = frame.orientation === 'horizontal';
   return `<ul class="fc-list fc-list--${horizontal ? 'h' : 'v'}" role="list">
-      ${items.length ? sortItems(items).map(i => card(i, { horizontal })).join('') : `<li class="fc-empty">${esc(emptyText)}</li>`}
+      ${items.length ? sortItems(items).map(i => card(i, { horizontal, showTier })).join('') : `<li class="fc-empty">${esc(emptyText)}</li>`}
       ${addAct ? `<li class="fc-add edit-only"><button class="fc-add__btn" data-act="${addAct}">${ICONS.plus}<span>${esc(addLabel)}</span></button></li>` : ''}
     </ul>`;
 }
@@ -95,7 +95,9 @@ function tierFrame(frame, plan, pos) {
 
 function listFrame(frame, plan, pos) {
   const items = frame.members.map(id => plan.items.find(i => i.id === id)).filter(Boolean);
-  return shell(frame, listBody(items, frame, 'Drag cards here, or add from a card’s options.', '', ''), { total: monthlyTotal(items, `data-list="${esc(frame.id)}" data-monthly="1"`), drop: 'list', pos });
+  // A list is the person's own grouping. It doesn't decide anything: the row each payment is in (shown on its card) does.
+  const inner = `<p class="fc-hint fc-hint--list">Your own list. It groups payments from any row and doesn’t change your totals.</p>${listBody(items, frame, 'Nothing in this list yet.', 'Add or remove', 'editList', { showTier: true })}`;
+  return shell(frame, inner, { total: monthlyTotal(items, `data-list="${esc(frame.id)}" data-monthly="1"`), drop: 'list', pos });
 }
 
 function noteFrame(frame, plan, pos, { mode }) {

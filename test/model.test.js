@@ -78,3 +78,14 @@ test('month overrides for undated bills survive cleaning', () => {
   const p = normalisePlan({ format: 'finance-canvas', version: 1, overrides: { ct: { '2026-12': { status: 'paid' }, '2026-13': { status: 'paid' }, '2026-11': { amount: 5 } } } });
   assert.deepEqual(p.overrides, { ct: { '2026-12': { status: 'paid' } } });
 });
+
+test('an old second 12-month board is merged into the one zoomable board', () => {
+  const p = normalisePlan({ format: 'finance-canvas', version: 1, frames: [
+    { id: 'w', kind: 'board', horizon: 'now', title: 'The next 13 weeks', order: 0 },
+    { id: 'y', kind: 'board', horizon: 'year', title: 'The next 12 months', order: 1 },
+    { id: 'mine', kind: 'board', horizon: 'five', title: 'Retirement', order: 2 },
+  ] });
+  assert.deepEqual(p.frames.map(f => f.id), ['w', 'mine']);
+  assert.equal(p.frames[0].title, '', 'title follows the zoom now');
+  assert.equal(p.frames[1].title, 'Retirement');
+});

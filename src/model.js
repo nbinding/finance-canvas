@@ -192,7 +192,13 @@ export function normalisePlan(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('This file doesn’t contain a plan.');
   if (raw.format !== FORMAT) throw new Error('This isn’t a Finance Canvas plan file.');
   if (raw.version > VERSION) throw new Error('This plan was saved by a newer version. Refresh the page and try again.');
-  const frames = (Array.isArray(raw.frames) && raw.frames.length ? raw.frames : defaultFrames()).slice(0, 200).map(cleanFrame);
+  let frames = (Array.isArray(raw.frames) && raw.frames.length ? raw.frames : defaultFrames()).slice(0, 200).map(cleanFrame);
+  // Older plans had a separate 12-month board beside the 13-week one; one board now zooms between them. Drop that
+  // leftover (only while it's still the old default), and let default board titles follow the zoom.
+  const OLD_TITLES = ['The next 13 weeks', 'The next 12 months'];
+  for (const f of frames) if (f.kind === 'board' && OLD_TITLES.includes(f.title)) f.title = '';
+  const weeks = frames.find(f => f.kind === 'board' && f.horizon === 'now');
+  if (weeks) frames = frames.filter(f => !(f.kind === 'board' && f !== weeks && f.horizon === 'year' && !f.title && !f.monthCycle));
   frames.sort((a, b) => a.order - b.order).forEach((f, i) => { f.order = i; });
   return {
     format: FORMAT, version: VERSION,

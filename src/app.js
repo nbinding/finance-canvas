@@ -395,6 +395,7 @@ function viewMenu(anchor) {
   openMenu(anchor, [
     { label: 'Tidy up', hint: 'Pack frames neatly to fit the screen', disabled: !spatial || isColumns(), run: tidyUp },
     { label: 'Line up as columns', hint: 'Every frame side by side in one row, made for ultrawide', checked: isColumns(), disabled: !spatial, run: () => setArrange(isColumns() ? 'free' : 'columns') },
+    { label: 'All payments…', hint: 'Every regular payment in one list, to tidy up', run: paymentsDialog },
     { label: 'Appearance…', hint: 'Colour, light or dark', run: appearanceDialog },
     ...(state.plan.frames.some(f => f.hidden) ? ['-', { heading: 'Show on the canvas' }, ...state.plan.frames.filter(f => f.hidden).sort((a, b) => a.order - b.order).map(f => ({
       label: frameTitle(f), hint: f.kind === 'tier' ? 'A list of this row' : '', run: () => { commit(p => { p.frames.find(x => x.id === f.id).hidden = false; }); requestAnimationFrame(() => gotoFrame(f.id, { flash: true })); } }))] : []),
@@ -499,7 +500,7 @@ function dialog(title, body, { wide = false } = {}) {
   const autofocusTitle = !body.includes('data-nb-autofocus');
   closeDialog?.();
   const sheet = state.cls === 'mobile';
-  dialogEl.className = (sheet ? 'nb-sheet' : 'nb-dialog') + (wide ? ' fc-dialog--wide' : '');
+  dialogEl.className = (sheet ? 'nb-sheet' : 'nb-dialog') + (wide ? ' fc-dialog--wide' : ''); // 'fc-dialog--full' is added by the caller when needed
   dialogEl.innerHTML = `${sheet ? '<div class="nb-sheet__grip"></div>' : ''}
     <div class="nb-dialog__head"><h2 class="nb-dialog__title" id="dialog-title" tabindex="-1" ${autofocusTitle ? 'data-nb-autofocus' : ''}>${esc(title)}</h2>
     <button class="nb-icon-button" data-nb-close aria-label="Close">${ICONS.x}</button></div><div class="fc-dialog-body">${body}</div>`;
@@ -527,7 +528,7 @@ const sentence = s => (s ? (/[.!?]$/.test(s.trim()) ? s.trim() : s.trim() + '.')
 function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
   const isNew = !item;
   const it = item || cleanItem({ tier: defaults.tier || 'must', frequency: defaults.frequency || 'monthly', name: defaults.name || '' });
-  const memberOf = new Set(lists().filter(l => l.members.includes(it.id)).map(l => l.id));
+  const memberOf = new Set(lists().filter(l => l.members.includes(it.id) || (!item && defaults.list === l.id)).map(l => l.id));
   const close = dialog(isNew ? 'Add a cost or money in' : it.name, `
     <form class="nb-stack fc-form" id="itemform" novalidate>
       ${isNew ? `<div class="fc-presets" role="group" aria-label="Common things">${PRESETS.map((p, i) => `<button type="button" class="nb-chip nb-chip--sm" data-preset="${i}">${esc(p.name)}</button>`).join('')}</div>` : ''}
@@ -999,6 +1000,120 @@ const partRow = (pt = {}) => `<div class="fc-part" ${pt.id ? `data-part="${esc(p
     ${pt.id ? `<button type="button" class="fc-mini" data-do="splitPart" title="Make this its own item, so it can go in a different row">Split out</button>` : ''}
     <button type="button" class="nb-icon-button" data-do="removePart" aria-label="Remove this part">${ICONS.x}</button></div>`;
 
+/** Choose what's in a custom list: tick payments from any row, or add a new one straight into the list. */
+function listPicker(frameId) {
+  const f = state.plan.frames.find(x => x.id === frameId);
+  const items = state.plan.items.filter(i => i.status !== 'cancelled');
+  const close = dialog(`What’s in “${frameTitle(f)}”`, `<form class="nb-stack" id="lpform">
+      <p class="nb-small">A list is your own grouping. Adding a payment here doesn’t move it out of its row or change any totals.</p>
+      <input class="nb-input" id="lpq" placeholder="Find a payment" autocomplete="off" aria-label="Find a payment">
+      <div class="fc-picker">${TIERS.map(t => {
+        const list = items.filter(i => i.tier === t.id);
+        return list.length ? `<h3 class="fc-subhead">${esc(t.label)}</h3><ul class="nb-choices">${list.map(i => `<li data-name="${esc(i.name.toLowerCase())}"><label class="nb-choice"><input type="checkbox" name="m" value="${esc(i.id)}" ${f.members.includes(i.id) ? 'checked' : ''}>
+          <span class="nb-choice__text"><strong>${esc(i.name)}</strong><small>${esc(money(i.amount))} ${esc(per(i.frequency))}</small></span></label></li>`).join('')}</ul>` : '';
+      }).join('')}</div>
+      <div class="nb-dialog__actions"><button class="nb-button">Save list</button><button type="button" class="nb-button nb-button--secondary" data-do="new">Add a new payment to this list</button></div>
+    </form>`, { wide: true });
+  const form = $('#lpform');
+  $('#lpq').addEventListener('input', e => { const q = e.target.value.trim().toLowerCase(); form.querySelectorAll('[data-name]').forEach(li => { li.hidden = q && !li.dataset.name.includes(q); }); });
+  form.addEventListener('click', e => { if (e.target.closest('[data-do="new"]')) itemDialog(null, { tier: 'must', list: frameId }); });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const chosen = new FormData(form).getAll('m');
+    close();
+    commit(p => { const fr = p.frames.find(x => x.id === frameId); fr.members = [...fr.members.filter(m => chosen.includes(m)), ...chosen.filter(m => !fr.members.includes(m))]; }, `Saved ${frameTitle(f)}`);
+  });
+}
+
+/** Possible duplicates: the same name once punctuation and case are ignored, or the same amount, frequency and row with a similar name. */
+function duplicates(items) {
+  const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const ids = new Set();
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    const a = items[i], b = items[j], na = norm(a.name), nb = norm(b.name);
+    const sameName = na && na === nb;
+    const similar = na.length > 3 && nb.length > 3 && (na.includes(nb) || nb.includes(na) || na.slice(0, 5) === nb.slice(0, 5));
+    const sameMoney = Math.abs(a.amount - b.amount) <= Math.max(1, a.amount * 0.02) && a.frequency === b.frequency;
+    if (sameName || (similar && sameMoney)) { ids.add(a.id); ids.add(b.id); }
+  }
+  return ids;
+}
+
+/**
+ * All payments: every regular payment and income in one table, to tidy up. Search and filter; change a row inline;
+ * tick several to move, confirm, mark cancelled or delete together. Possible duplicates are flagged.
+ */
+function paymentsDialog() {
+  const view = { q: '', filter: 'all', sort: 'row', picked: new Set() };
+  const close = dialog('All payments', '<div id="paybox"></div>', { wide: true });
+  dialogEl.classList.add('fc-dialog--full');
+  const box = $('#paybox');
+  const order = TIERS.map(t => t.id);
+  const draw = () => {
+    const all = state.plan.items, dups = duplicates(all.filter(i => i.status !== 'cancelled'));
+    let rows = all.filter(i =>
+      (!view.q || i.name.toLowerCase().includes(view.q)) &&
+      (view.filter === 'all' || (view.filter === 'in' && i.tier === 'income') || (view.filter === 'out' && i.tier !== 'income') ||
+       (view.filter === 'suggested' && i.status === 'proposed') || (view.filter === 'nodate' && !i.nextDate && i.frequency !== 'weekly') || (view.filter === 'dups' && dups.has(i.id))));
+    const by = { row: (a, b) => order.indexOf(a.tier) - order.indexOf(b.tier) || monthly(b) - monthly(a), name: (a, b) => a.name.localeCompare(b.name), month: (a, b) => monthly(b) - monthly(a), next: (a, b) => (a.nextDate || '9999').localeCompare(b.nextDate || '9999') };
+    rows = rows.sort(by[view.sort]);
+    const sumIn = all.filter(i => i.tier === 'income' && counts(i)).reduce((s, i) => s + monthly(i), 0), sumOut = all.filter(i => i.tier !== 'income' && counts(i)).reduce((s, i) => s + monthly(i), 0);
+    const count = k => k === 'all' ? all.length : k === 'in' ? all.filter(i => i.tier === 'income').length : k === 'out' ? all.filter(i => i.tier !== 'income').length : k === 'suggested' ? all.filter(i => i.status === 'proposed').length : k === 'nodate' ? all.filter(i => !i.nextDate && i.frequency !== 'weekly').length : dups.size;
+    const filters = [['all', 'All'], ['in', 'Money in'], ['out', 'Going out'], ['suggested', 'Suggestions'], ['nodate', 'No date'], ['dups', 'Possible duplicates']].filter(([k]) => k === 'all' || count(k));
+    const picked = [...view.picked].filter(id => all.some(i => i.id === id));
+    box.innerHTML = `
+      <div class="fc-pay__tools">
+        <input class="nb-input" id="payq" placeholder="Find a payment" value="${esc(view.q)}" autocomplete="off" aria-label="Find a payment">
+        <div class="nb-segmented fc-pay__filters" role="radiogroup" aria-label="Show">${filters.map(([k, l]) => `<button type="button" role="radio" aria-checked="${view.filter === k}" data-filter="${k}">${esc(l)} <small>${count(k)}</small></button>`).join('')}</div>
+      </div>
+      ${picked.length ? `<div class="fc-pay__bulk" role="group" aria-label="With selected"><strong>${picked.length} selected</strong>
+        <label class="fc-pay__move">Move to <select class="nb-select" data-bulk="tier"><option value="">Choose a row</option>${TIERS.map(t => `<option value="${t.id}">${esc(t.label)}</option>`).join('')}</select></label>
+        <button type="button" class="fc-mini" data-bulk="confirm">Confirm</button><button type="button" class="fc-mini" data-bulk="cancelled">Mark cancelled</button>
+        <button type="button" class="fc-mini fc-mini--danger" data-bulk="delete">Delete</button><button type="button" class="nb-text-button" data-bulk="clear">Clear selection</button></div>` : ''}
+      <div class="fc-pay__table" role="table" aria-label="All payments">
+        <div class="fc-pay__row fc-pay__row--head" role="row">
+          <span role="columnheader"><input type="checkbox" data-all aria-label="Select all shown" ${rows.length && rows.every(r => view.picked.has(r.id)) ? 'checked' : ''}></span>
+          ${[['name', 'Payment'], ['row', 'Row'], [null, 'Amount'], ['month', 'Per month'], ['next', 'Next']].map(([k, l]) => `<span role="columnheader">${k ? `<button type="button" class="fc-pay__sort" data-sort="${k}" aria-pressed="${view.sort === k}">${l}</button>` : l}</span>`).join('')}
+        </div>
+        ${rows.map(i => `<div class="fc-pay__row" role="row" data-status="${esc(i.status)}">
+          <span role="cell"><input type="checkbox" data-pick="${esc(i.id)}" ${view.picked.has(i.id) ? 'checked' : ''} aria-label="Select ${esc(i.name)}"></span>
+          <span role="cell" class="fc-pay__name"><button type="button" class="fc-pay__open" data-open="${esc(i.id)}">${esc(i.name)}</button>
+            <small>${[i.status === 'proposed' ? 'Suggestion' : i.status === 'cancelled' ? 'Cancelled' : '', i.source !== 'manual' ? SOURCES[i.source] : '', i.parts?.length ? `${i.parts.length} parts` : ''].filter(Boolean).map(esc).join(' · ')}${dups.has(i.id) ? '<span class="fc-pay__dup">Possible duplicate</span>' : ''}</small></span>
+          <span role="cell"><select class="nb-select fc-pay__tier" data-tier="${esc(i.id)}" aria-label="Row for ${esc(i.name)}">${TIERS.map(t => `<option value="${t.id}" ${t.id === i.tier ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></span>
+          <span role="cell" class="fc-pay__num">${esc(money(i.amount))}<small>${esc(i.frequency === 'once' ? 'once' : per(i.frequency))}</small></span>
+          <span role="cell" class="fc-pay__num">${i.frequency === 'once' ? '—' : esc(money(Math.round(monthly(i))))}</span>
+          <span role="cell" class="fc-pay__next">${i.nextDate ? esc(fmtLong(i.nextDate)) : '<span class="fc-pay__nodate">No date</span>'}</span>
+        </div>`).join('') || '<p class="fc-empty">Nothing matches.</p>'}
+      </div>
+      <div class="fc-pay__foot"><span>Money in <strong>${esc(money(Math.round(sumIn)))}</strong> a month</span><span>Going out <strong>${esc(money(Math.round(sumOut)))}</strong> a month</span><span class="nb-small">Confirmed payments only</span>
+        <button type="button" class="nb-button nb-button--secondary edit-only" data-do="new">Add a payment</button></div>`;
+  };
+  const mutate = (fn, msg) => { commit(fn, msg); draw(); };
+  box.addEventListener('input', e => { if (e.target.id === 'payq') { view.q = e.target.value.trim().toLowerCase(); const pos = e.target.selectionStart; draw(); const q = $('#payq'); q.focus(); q.setSelectionRange(pos, pos); } });
+  box.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.pick) { t.checked ? view.picked.add(t.dataset.pick) : view.picked.delete(t.dataset.pick); return draw(); }
+    if (t.matches('[data-all]')) { box.querySelectorAll('[data-pick]').forEach(c => { t.checked ? view.picked.add(c.dataset.pick) : view.picked.delete(c.dataset.pick); }); return draw(); }
+    if (t.dataset.tier) { const it = itemById(t.dataset.tier); return mutate(p => { p.items.find(i => i.id === it.id).tier = t.value; }, `Moved ${it.name} to ${tierById(t.value).label}`); }
+    if (t.dataset.bulk === 'tier' && t.value) { const ids = [...view.picked]; return mutate(p => { for (const i of p.items) if (ids.includes(i.id)) i.tier = t.value; }, `Moved ${ids.length} to ${tierById(t.value).label}`); }
+  });
+  box.addEventListener('click', e => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.filter) { view.filter = t.dataset.filter; return draw(); }
+    if (t.dataset.sort) { view.sort = t.dataset.sort; return draw(); }
+    if (t.dataset.open) return itemDialog(itemById(t.dataset.open));
+    if (t.dataset.do === 'new') return itemDialog(null, { tier: 'must' });
+    const ids = [...view.picked];
+    if (t.dataset.bulk === 'clear') { view.picked.clear(); return draw(); }
+    if (t.dataset.bulk === 'confirm') return mutate(p => { for (const i of p.items) if (ids.includes(i.id)) i.status = 'confirmed'; }, `Confirmed ${ids.length}`);
+    if (t.dataset.bulk === 'cancelled') return mutate(p => { for (const i of p.items) if (ids.includes(i.id) && i.tier !== 'income') i.status = 'cancelled'; }, `Marked ${ids.length} as cancelled`);
+    if (t.dataset.bulk === 'delete') { view.picked.clear(); return mutate(p => { p.items = p.items.filter(i => !ids.includes(i.id)); for (const k of ids) delete p.overrides?.[k]; p.frames.forEach(f => { if (f.members) f.members = f.members.filter(m => !ids.includes(m)); }); }, `Deleted ${ids.length}. ${UNDO}`); }
+  });
+  draw();
+  return close;
+}
+
 /** How the balances are worked out, and what could make them wrong, each with a way to fix it. */
 function checksDialog() {
   const p = state.plan, list = checks(p, today()), bt = balanceToday(p);
@@ -1325,6 +1440,8 @@ document.addEventListener('click', e => {
     }
     case 'addAccount': return accountDialog(null);
     case 'accounts': return accountsDialog();
+    case 'editList': return listPicker(frameId);
+    case 'payments': return paymentsDialog();
     case 'checks': return checksDialog();
     case 'withProposedOff': state.withProposed = false; render(); return;
     case 'editAccount': return accountDialog(state.plan.accounts.find(a => a.id === t.dataset.account));

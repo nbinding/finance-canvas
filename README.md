@@ -53,6 +53,11 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
     - bills with no date (spread evenly, shown with a dotted underline)
     - one-offs with no date (not counted)
     - no everyday spending planned
+- **All payments** (toolbar, or *View → All payments…*): every regular payment and income in one list, to tidy up.
+  - Search, and filter by money in, going out, suggestions, no date and possible duplicates.
+  - Change a payment's row inline, and see the per-month figure for each.
+  - Tick several to move, confirm, mark cancelled or delete together.
+- **Your own lists** (like "Ask the solicitor") group payments from any row and don't change totals. "Add or remove" picks what's in them, and each card shows its row.
 - **Nothing is hidden, and every number can be opened.**
   - On a horizon board, "+N more" opens that whole week or month, and the board grows to fit while the frames below move down. "Show every item" in the board's menu opens every week at once.
   - Every total (cells, week totals, row headers, "£1,557 a month") opens a breakdown of what it's made of, down to each payment's due date.
