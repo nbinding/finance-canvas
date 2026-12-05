@@ -74,7 +74,9 @@ function shell(frame, inner, { total = '', drop = '', pos, extraHead = '' } = {}
       <button class="nb-icon-button fc-frame__menu" data-act="frameMenu" aria-haspopup="menu" aria-label="Options for ${esc(title)}">${ICONS.more}</button>
     </header>
     <div class="fc-frame__body">${frame.collapsed ? '' : inner}</div>
-    <span class="fc-frame__resize edit-only" aria-hidden="true"></span>
+    <span class="fc-frame__edge fc-frame__edge--r edit-only" data-resize="x" aria-hidden="true"></span>
+    <span class="fc-frame__edge fc-frame__edge--b edit-only" data-resize="y" aria-hidden="true"></span>
+    <span class="fc-frame__resize edit-only" data-resize="xy" aria-hidden="true" title="Drag to resize"></span>
   </section>`;
 }
 
@@ -173,29 +175,39 @@ function chipFor(i, { col, tier }) {
     <span class="fc-chip__name">${esc(i.name)}</span>${changed ? '<span class="fc-chip__moved" aria-hidden="true">↷</span>' : ''}${i.parts ? `<small class="fc-chip__parts" aria-hidden="true">${i.parts}</small>` : ''}<b>${esc(money(Math.round(shown)))}</b></button>`;
 }
 
-/** The running balance across the periods: today's marker, the lowest point, and anything below zero hatched (not red). */
-function balanceLine(rows, { id, width, height = 76, fluid = false }) {
-  const pts = [{ x: 0, v: rows[0].opening }, ...rows.map((r, i) => ({ x: (i + 1) * (width / rows.length) - width / rows.length / 2, v: r.balance }))];
+/**
+ * The running balance across the periods: today's marker, the lowest point, and anything below zero hatched (not red).
+ * Two layers, so it follows the columns however wide the board is: the line and hatching stretch to the width, while the
+ * dots, label and tap targets are placed in percentages so they never get squashed.
+ */
+function balanceLine(rows, { id, height = 76, label = true }) {
+  const n = rows.length, VW = n * 100;
+  const pts = [{ f: 0, v: rows[0].opening }, ...rows.map((r, i) => ({ f: (i + 0.5) / n, v: r.balance }))];
   const vals = pts.map(p => p.v), max = Math.max(0, ...vals), min = Math.min(0, ...vals), pad = 12;
   const y = v => pad + (max === min ? 0.5 : (max - v) / (max - min)) * (height - pad * 2);
-  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${(p.f * VW).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
   const zero = y(0);
-  const area = `${line} L${pts.at(-1).x.toFixed(1)},${zero.toFixed(1)} L0,${zero.toFixed(1)} Z`;
+  const area = `${line} L${(pts.at(-1).f * VW).toFixed(1)},${zero.toFixed(1)} L0,${zero.toFixed(1)} Z`;
   let low = 1; rows.forEach((r, i) => { if (r.balance < pts[low].v) low = i + 1; });
-  const lp = pts[low], colW = width / rows.length;
+  const lp = pts[low];
   const lowLabel = lp.v < 0 ? `Lowest: ${money(Math.abs(Math.round(lp.v))).replace('−', '')} short` : `Lowest: ${money(Math.round(lp.v))}`;
-  const anchor = lp.x > width - 120 ? 'end' : lp.x < 120 ? 'start' : 'middle';
-  return `<svg class="fc-balance" viewBox="0 0 ${width} ${height}" ${fluid ? 'preserveAspectRatio="none" width="100%"' : `width="${width}"`} height="${height}" role="img"
+  const anchor = lp.f > 0.85 ? 'end' : lp.f < 0.15 ? 'start' : 'middle';
+  const pct = f => (f * 100).toFixed(3) + '%';
+  return `<div class="fc-balance" style="height:${height}px" role="img"
       aria-label="Balance from ${esc(money(Math.round(pts[0].v)))} today to ${esc(money(Math.round(pts.at(-1).v)))}. ${esc(lowLabel)}, ${esc(rows[low - 1].label)}.">
-    <defs><pattern id="hatch-${esc(id)}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="currentColor" stroke-width="1.5"/></pattern>
-      <clipPath id="below-${esc(id)}"><rect x="0" y="${zero.toFixed(1)}" width="${width}" height="${height}"/></clipPath></defs>
-    ${rows.map((r, i) => `<rect class="fc-balance__col" x="${(i * colW).toFixed(1)}" y="0" width="${colW.toFixed(1)}" height="${height}" data-act="breakdown" data-col="${i}"><title>${esc(r.label)}: ${r.balance < 0 ? esc(abs(r.balance)) + ' short' : esc(money(Math.round(r.balance))) + ' left'}</title></rect>`).join('')}
-    ${min < 0 ? `<path d="${area}" fill="url(#hatch-${esc(id)})" clip-path="url(#below-${esc(id)})" class="fc-balance__below"/>` : ''}
-    <line x1="0" x2="${width}" y1="${zero.toFixed(1)}" y2="${zero.toFixed(1)}" class="fc-balance__zero"/>
-    <path d="${line}" class="fc-balance__line" fill="none" vector-effect="non-scaling-stroke"/>
-    <g class="fc-balance__today"><circle cx="0" cy="${y(pts[0].v).toFixed(1)}" r="4"/></g>
-    <g class="fc-balance__low"><circle cx="${lp.x.toFixed(1)}" cy="${y(lp.v).toFixed(1)}" r="5"/>${fluid ? '' : `<text x="${lp.x.toFixed(1)}" y="${Math.min(height - 2, y(lp.v) + 18).toFixed(1)}" text-anchor="${anchor}">${esc(lowLabel)}</text>`}</g>
-  </svg>`;
+    <svg class="fc-balance__shape" viewBox="0 0 ${VW} ${height}" preserveAspectRatio="none" width="100%" height="${height}" aria-hidden="true">
+      <defs><pattern id="hatch-${esc(id)}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></pattern>
+        <clipPath id="below-${esc(id)}"><rect x="0" y="${zero.toFixed(1)}" width="${VW}" height="${height}"/></clipPath></defs>
+      ${min < 0 ? `<path d="${area}" fill="url(#hatch-${esc(id)})" clip-path="url(#below-${esc(id)})" class="fc-balance__below"/>` : ''}
+      <line x1="0" x2="${VW}" y1="${zero.toFixed(1)}" y2="${zero.toFixed(1)}" class="fc-balance__zero" vector-effect="non-scaling-stroke"/>
+      <path d="${line}" class="fc-balance__line" fill="none" vector-effect="non-scaling-stroke"/>
+    </svg>
+    <svg class="fc-balance__marks" width="100%" height="${height}" aria-hidden="true">
+      ${rows.map((r, i) => `<rect class="fc-balance__col" x="${pct(i / n)}" y="0" width="${pct(1 / n)}" height="${height}" data-act="breakdown" data-col="${i}"><title>${esc(r.label)}: ${r.balance < 0 ? esc(abs(r.balance)) + ' short' : esc(money(Math.round(r.balance))) + ' left'}</title></rect>`).join('')}
+      <g class="fc-balance__today"><circle cx="4" cy="${y(pts[0].v).toFixed(1)}" r="4"/></g>
+      <g class="fc-balance__low"><circle cx="${pct(lp.f)}" cy="${y(lp.v).toFixed(1)}" r="5"/>${label ? `<text x="${pct(lp.f)}" y="${Math.min(height - 3, y(lp.v) + 18).toFixed(1)}" text-anchor="${anchor}">${esc(lowLabel)}</text>` : ''}</g>
+    </svg>
+  </div>`;
 }
 
 /** The three answers, each a button that opens its working; plus the what-if preview bar when something is switched off. */
@@ -260,7 +272,7 @@ function boardFrame(frame, plan, pos, ctx) {
         ${expanded?.has(i) && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" aria-expanded="true">Show less</button>` : ''}
       </article>`;
     }).join('');
-    return shell(frame, `${strip}${hasAccounts ? balanceLine(rows, { id: frame.id, width: 360, height: 64, fluid: true }) : ''}<div class="fc-agenda">${cards}</div>${empty}`, { pos, extraHead: seg });
+    return shell(frame, `${strip}${hasAccounts ? balanceLine(rows, { id: frame.id, height: 72 }) : ''}<div class="fc-agenda">${cards}</div>${empty}`, { pos, extraHead: seg });
   }
 
   // ---- table: tier rows × period columns ----
@@ -276,11 +288,10 @@ function boardFrame(frame, plan, pos, ctx) {
       ${c.html}${c.hidden ? moreBtn(c.hidden, i, p) : ''}${c.total != null ? totalBtn(c.total, i, tier, p) : ''}</div>`;
   };
   const eventCell = (p, i) => `<div class="fc-board__cell${colClass(i)}" role="cell" data-r="${TIER_ROWS.length}" data-c="${i}" tabindex="-1">${p.events.map(e => `<span class="fc-chip fc-chip--event"><span class="fc-chip__name">${esc(e.name)}</span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</b></span>`).join('') || '<span class="fc-board__none">—</span>'}</div>`;
-  const W = BOARD_COL_W * rows.length;
   const grid = `${strip}
     <div class="fc-board__scroll"><div class="fc-board" role="table" aria-label="${esc(frameTitle(frame))}" style="grid-template-columns:${BOARD_GUTTER_W}px repeat(${rows.length}, minmax(${BOARD_COL_W}px, 1fr))">
       <div class="fc-board__corner" role="columnheader"><span class="nb-sr-only">Row</span></div>${rows.map(head).join('')}
-      ${hasAccounts ? `<div class="fc-board__gutter fc-board__gutter--balance" role="rowheader"><span>Balance</span></div><div class="fc-board__balance" role="cell">${balanceLine(rows, { id: frame.id, width: W })}</div>` : ''}
+      ${hasAccounts ? `<div class="fc-board__gutter fc-board__gutter--balance" role="rowheader"><span>Balance</span></div><div class="fc-board__balance" role="cell">${balanceLine(rows, { id: frame.id })}</div>` : ''}
       ${TIER_ROWS.map((tid, r) => `<div class="fc-board__gutter" role="rowheader"><button data-act="drawer" data-tier="${tid}" aria-label="All of ${esc(tierById(tid).label)}">${esc(tierById(tid).label)}</button></div>${rows.map((p, i) => cell(p, i, tid, r)).join('')}`).join('')}
       <div class="fc-board__gutter" role="rowheader"><span>Coming up</span></div>${rows.map(eventCell).join('')}
     </div></div>${empty}`;

@@ -9,6 +9,8 @@ export function createStage({ stage, world, onView, getRect, onFrameMove, onFram
     if (!spatial()) { world.style.transform = ''; stage.style.backgroundImage = 'none'; world.dataset.lod = 'near'; onView?.(view); return; }
     world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
     world.dataset.lod = view.scale < 0.26 ? 'far' : view.scale < 0.5 ? 'mid' : 'near';
+    // Lets resize handles keep the same size on screen at any zoom.
+    world.style.setProperty('--fc-zoom', view.scale);
     stage.style.backgroundImage = 'radial-gradient(circle, var(--nb-line) 1.1px, transparent 1.3px)';
     stage.style.backgroundSize = `${26 * view.scale}px ${26 * view.scale}px`;
     stage.style.backgroundPosition = `${view.x}px ${view.y}px`;
@@ -66,8 +68,8 @@ export function createStage({ stage, world, onView, getRect, onFrameMove, onFram
       if (touches.size === 2) { startPinch(); return; }
     }
     if (spatial() && editable()) {
-      const resize = t.closest('.fc-frame__resize');
-      if (resize) return dragFrame(e, resize.closest('.fc-frame'), 'resize');
+      const resize = t.closest('[data-resize]');
+      if (resize) return dragFrame(e, resize.closest('.fc-frame'), 'resize', resize.dataset.resize);
       const head = t.closest('.fc-frame__head');
       if (head && !t.closest('button:not(.fc-grip), input, select, textarea, a, [role="menu"]')) return dragFrame(e, head.closest('.fc-frame'), 'move');
     }
@@ -96,12 +98,27 @@ export function createStage({ stage, world, onView, getRect, onFrameMove, onFram
     }
   });
 
+  /**
+   * Follow one pointer until it's released. The pointer is captured, any text selection is cleared and selection is
+   * switched off for the drag, so the browser can't start its own select-or-drag gesture and swallow the first moves.
+   */
   function track(e, move, up) {
-    const id = e.pointerId;
-    const mv = ev => { if (ev.pointerId === id && !pinch) move(ev); };
-    const end = ev => { if (ev.pointerId !== id) return; window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); up?.(ev); };
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+    const id = e.pointerId, target = e.target;
+    try { target.setPointerCapture?.(id); } catch { /* the element may be gone; window listeners still work */ }
+    window.getSelection?.()?.removeAllRanges();
+    document.body.classList.add('is-tracking');
+    const mv = ev => { if (ev.pointerId === id && !pinch) { ev.preventDefault(); move(ev); } };
+    const end = ev => {
+      if (ev.pointerId !== id) return;
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      document.body.classList.remove('is-tracking');
+      try { target.releasePointerCapture?.(id); } catch { /* already released */ }
+      up?.(ev);
+    };
+    window.addEventListener('pointermove', mv, { passive: false }); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
   }
+  // Never let the browser start a native drag (of text, an image or an SVG) on the canvas.
+  stage.addEventListener('dragstart', e => e.preventDefault());
 
   function panDrag(e) {
     const sx = e.clientX, sy = e.clientY, px = view.x, py = view.y;
@@ -109,7 +126,7 @@ export function createStage({ stage, world, onView, getRect, onFrameMove, onFram
     track(e, ev => { view.x = px + ev.clientX - sx; view.y = py + ev.clientY - sy; apply(); }, () => stage.classList.remove('is-panning'));
   }
 
-  function dragFrame(e, el, mode) {
+  function dragFrame(e, el, mode, axis = 'xy') {
     e.preventDefault();
     const id = el.dataset.frame, start = getRect(id), sx = e.clientX, sy = e.clientY;
     let rect = { ...start }, moved = false;
@@ -119,7 +136,7 @@ export function createStage({ stage, world, onView, getRect, onFrameMove, onFram
       if (!moved && Math.hypot(dx, dy) < 3) return;
       moved = true;
       if (mode === 'move') rect = { ...start, x: start.x + dx, y: start.y + dy };
-      else rect = { ...start, w: Math.max(240, start.w + dx), h: Math.max(160, start.h + dy) };
+      else rect = { ...start, w: axis === 'y' ? start.w : Math.max(240, start.w + dx), h: axis === 'x' ? start.h : Math.max(160, start.h + dy) };
       Object.assign(el.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px' });
       // Boards size to their content; dragging them taller sets a minimum height instead.
       if (mode === 'resize' && el.dataset.kind === 'board') el.style.minHeight = rect.h + 'px';
