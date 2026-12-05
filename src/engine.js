@@ -229,6 +229,23 @@ export function payments(plan, item, start, end) {
 }
 
 /**
+ * Bills with no date are spread evenly, day by day. A month can be marked as already paid (or skipped) for an undated
+ * bill - overrides[itemId]['YYYY-MM'] - so the rest of that month isn't charged again on top of a balance that already
+ * includes it.
+ */
+export const monthSettled = (plan, item, d) => settled(plan.overrides?.[item.id]?.[d.slice(0, 7)]?.status);
+export function spreadAmount(plan, item, start, end) {
+  if (daysBetween(start, end) > 92) return amountIn(item, start, end); // long periods: a monthly average is fine
+  const perDay = monthly(item) / DAYS_PER_MONTH;
+  let total = 0;
+  for (let d = start; d < end; d = addDays(d, 1)) {
+    if ((item.startDate && d < item.startDate) || (item.endDate && d > item.endDate) || monthSettled(plan, item, d)) continue;
+    total += perDay;
+  }
+  return total;
+}
+
+/**
  * Project the plan over a horizon. Only confirmed items, accounts and events count. Items in `exclude` are left out
  * (for what-if previews). Short periods use real payment dates and one-off changes; long periods use monthly averages.
  * Recurring amounts rise with inflation from the second year on.
@@ -256,14 +273,18 @@ export function project(plan, horizon, from = today(), { cycle = null, exclude =
         if (!here.length) continue;
         amt = here.filter(pm => !settled(pm.status)).reduce((s, pm) => s + pm.amount, 0) * (item.frequency === 'once' ? 1 : factor);
       } else {
-        amt = amountIn(item, p.start, p.end) * (item.frequency === 'once' ? 1 : factor);
-        if (amt <= 0) continue;
+        amt = (item.frequency === 'once' ? amountIn(item, p.start, p.end) : spreadAmount(plan, item, p.start, p.end) * factor);
+        if (amt <= 0 && !(item.frequency !== 'once' && amountIn(item, p.start, p.end) > 0)) continue;
       }
       (tiers[item.tier] ||= { total: 0, items: [] });
       tiers[item.tier].total += amt;
       // `amount` is what still counts; `full` includes payments already made or skipped, for showing on the chip.
-      const full = list ? here.reduce((s, pm) => s + pm.amount, 0) * (item.frequency === 'once' ? 1 : factor) : amt;
-      tiers[item.tier].items.push({ id: item.id, name: item.name, amount: round(amt), full: round(full), dates: here.map(pm => pm.date), payments: here, parts: item.parts?.length || 0, spread: !list && item.frequency !== 'once', proposed: item.status === 'proposed' });
+      const spread = !list && item.frequency !== 'once';
+      const full = list ? here.reduce((s, pm) => s + pm.amount, 0) * (item.frequency === 'once' ? 1 : factor) : spread ? amountIn(item, p.start, p.end) * factor : amt;
+      // For an undated bill: the months this period touches, and whether they're all marked paid already.
+      const months = spread ? [...new Set([p.start.slice(0, 7), addDays(p.end, -1).slice(0, 7)])] : [];
+      const paidMonths = spread && months.every(m => settled(plan.overrides?.[item.id]?.[m]?.status));
+      tiers[item.tier].items.push({ id: item.id, name: item.name, amount: round(amt), full: round(full), dates: here.map(pm => pm.date), payments: here, parts: item.parts?.length || 0, spread, months, paidMonths, proposed: item.status === 'proposed' });
       if (isOut(item)) { moneyOut += amt; outBy[spendKind(item)] += amt; } else moneyIn += amt;
     }
     const evs = events.filter(e => e.date >= p.start && e.date < p.end);
@@ -295,7 +316,7 @@ export function dailyBalances(plan, ps, { exclude = null, includeProposed = fals
     const kind = isOut(item) ? spendKind(item) : 'in';
     const list = payments(plan, item, start, end);
     if (list) { for (const pm of list) if (!settled(pm.status)) add(pm.date, kind, pm.amount, item.name); }
-    else { const perDay = monthly(item) / DAYS_PER_MONTH; for (let k = 0; k < n; k++) delta[kind][k] += perDay; }
+    else { const perDay = monthly(item) / DAYS_PER_MONTH; for (let k = 0; k < n; k++) if (!monthSettled(plan, item, addDays(start, k))) delta[kind][k] += perDay; }
   }
   for (const e of (plan.events || []).filter(e => e.status === 'confirmed')) add(e.date, e.direction === 'in' ? 'in' : 'bills', e.amount, e.name);
   const start0 = balanceToday(plan, start, { exclude, includeProposed }).amount;
@@ -323,7 +344,7 @@ export function balanceToday(plan, from = today(), { exclude = null, includeProp
     const sign = isOut(item) ? -1 : 1;
     const list = days > 1 ? payments(plan, item, start, from) : [];
     if (list) for (const pm of list) { if (!settled(pm.status)) { amount += sign * pm.amount; moves.push({ name: item.name, amount: round(sign * pm.amount), date: pm.date }); } }
-    else if (days > 1) amount += sign * monthly(item) / DAYS_PER_MONTH * (days - 1);
+    else if (days > 1) amount += sign * spreadAmount(plan, item, start, from);
   }
   for (const e of (plan.events || []).filter(e => e.status === 'confirmed' && e.date >= start && e.date < from)) {
     const v = e.direction === 'in' ? e.amount : -e.amount; amount += v; moves.push({ name: e.name, amount: v, date: e.date });
@@ -348,6 +369,20 @@ export function checks(plan, from = today()) {
   if (once.length) out.push({ id: 'once', items: once.map(i => ({ id: i.id, name: i.name })) });
   if ((plan.items || []).some(i => counts(i)) && !(plan.items || []).some(i => counts(i) && i.tier === 'buffer')) out.push({ id: 'everyday' });
   return out;
+}
+
+/**
+ * Payments with a date that went out earlier in the current week or month, before today. They're already in today's
+ * balance, so they aren't counted again; listing them shows why the first column's 'out' looks small.
+ */
+export function goneEarlier(plan, from, horizon) {
+  const start = horizon === 'year' ? startOfMonth(from) : startOfWeek(from);
+  if (start >= from) return [];
+  const out = [];
+  for (const item of (plan.items || []).filter(i => counts(i))) {
+    for (const pm of payments(plan, item, start, from) || []) if (pm.status !== 'skipped') out.push({ id: item.id, name: item.name, date: pm.date, amount: pm.amount, income: !isOut(item) });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** The three answers for the Weeks: what must be paid now, the lowest point ahead (to the day), and what could stop. */

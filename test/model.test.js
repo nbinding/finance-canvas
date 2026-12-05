@@ -73,3 +73,8 @@ test('items in Budgets & buffers are budgets unless they look like a cushion', (
   assert.equal(cleanItem({ name: 'Food shop', tier: 'buffer', cushion: true }).cushion, true);
   assert.equal(cleanItem({ name: 'Rent', tier: 'must' }).cushion, undefined);
 });
+
+test('month overrides for undated bills survive cleaning', () => {
+  const p = normalisePlan({ format: 'finance-canvas', version: 1, overrides: { ct: { '2026-12': { status: 'paid' }, '2026-13': { status: 'paid' }, '2026-11': { amount: 5 } } } });
+  assert.deepEqual(p.overrides, { ct: { '2026-12': { status: 'paid' } } });
+});

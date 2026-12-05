@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { balanceToday, checks, addDays, addMonths, occurrences, amountIn, monthly, runway, describeRunway, stability, periods, project, liquid, payCycle, answers, dailyBalances } from '../src/engine.js';
+import { goneEarlier, spreadAmount, balanceToday, checks, addDays, addMonths, occurrences, amountIn, monthly, runway, describeRunway, stability, periods, project, liquid, payCycle, answers, dailyBalances } from '../src/engine.js';
 
 const item = o => ({ id: 'x', name: 'x', amount: 100, frequency: 'monthly', tier: 'must', status: 'confirmed', ...o });
 const plan = o => ({ settings: { inflation: 0 }, accounts: [], items: [], events: [], ...o });
@@ -225,4 +225,24 @@ test('three balances: bills only (true), with budgets, and all in with buffers',
   const a = answers(p, '2026-12-05');
   assert.ok(a.lowest.balance > a.lowestAll.balance, 'the true balance is never lower than all in');
   assert.equal(answers({ ...p, settings: { second: 'budgets' } }, '2026-12-05').lowestAll.balance, a.rows.reduce((m, r) => Math.min(m, r.balanceBudgets), Infinity));
+});
+
+test('an undated bill marked as already paid this month is not charged again', () => {
+  const ct = item({ id: 'ct', name: 'Council tax', amount: 150 }); // no date: spread evenly
+  const p = plan({ accounts: [{ type: 'current', balance: 1000, status: 'confirmed' }], items: [ct] });
+  const dec = project(p, 'year', '2026-12-05')[0];
+  assert.ok(dec.outBills > 120, 'spread over the rest of December: ' + dec.outBills);
+  const paid = { ...p, overrides: { ct: { '2026-12': { status: 'paid' } } } };
+  const dec2 = project(paid, 'year', '2026-12-05')[0];
+  assert.equal(dec2.outBills, 0);
+  assert.equal(dec2.balanceBills, 1000);
+  assert.ok(project(paid, 'year', '2026-12-05')[1].outBills > 140, 'January still counts');
+  assert.equal(dec2.tiers.must.items[0].paidMonths, true);
+  assert.equal(spreadAmount(paid, ct, '2026-12-20', '2027-01-03').toFixed(2), (150 / (365.25 / 12) * 2).toFixed(2), 'only the January days');
+});
+
+test('payments earlier this month are listed as already gone', () => {
+  const p = plan({ items: [item({ id: 'rent', name: 'Rent', amount: 900, nextDate: '2026-12-01' }), item({ id: 'pay', name: 'Pay', amount: 2000, tier: 'income', nextDate: '2026-12-28' })] });
+  assert.deepEqual(goneEarlier(p, '2026-12-05', 'year').map(g => [g.name, g.date]), [['Rent', '2026-12-01']]);
+  assert.equal(project(p, 'year', '2026-12-05')[0].outBills, 0, 'rent on the 1st is not counted again in December');
 });

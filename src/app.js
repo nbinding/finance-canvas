@@ -1,7 +1,7 @@
 // Finance Canvas: the app. State, saving on this device, rendering, menus, dialogs, import and export.
 
 import { overlay, toast, copy, onHold, esc, money, amountWords, mark } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed, checks, balanceToday, secondIncludes } from './engine.js';
+import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed, checks, balanceToday, secondIncludes, goneEarlier } from './engine.js';
 import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
 import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy } from './layout.js';
 import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
@@ -932,7 +932,7 @@ function breakdownDialog(frameId, data) {
       const tt = p.tiers[tid];
       if (!tt) return '';
       return `${heading ? `<h3 class="fc-subhead">${esc(tierById(tid).label)} <span>${esc(money(Math.round(tt.total)))}</span></h3>` : ''}
-        <ul class="fc-bd" role="list">${tt.items.map(i => bdRow(itemById(i.id), i.amount, metaFor(i, itemById(i.id)))).join('')}</ul>`;
+        <ul class="fc-bd" role="list">${tt.items.map(i => bdRow(itemById(i.id), i.spread ? Math.round(i.amount) : i.amount, metaFor(i, itemById(i.id)))).join('')}</ul>`;
     };
     if (data.col != null && data.tier) {
       const p = rows[+data.col], tt = p.tiers[data.tier];
@@ -942,7 +942,19 @@ function breakdownDialog(frameId, data) {
       const p = rows[+data.col];
       const hasAccounts = state.plan.accounts.some(a => a.status === 'confirmed');
       title = p.label + (p.sub ? ` (${p.sub})` : '');
-      body = `${['income', 'must', 'important', 'nice', 'cancel', 'buffer'].map(tid => tierBlock(p, tid, true)).join('') || '<p class="nb-small">Nothing in or out in this period.</p>'}
+      // The first column starts today: show what already went out earlier this week or month, and what's only an estimate.
+      const first = +data.col === 0 && (f.horizon === 'now' || f.horizon === 'year') && !f.cycle;
+      const gone = first ? goneEarlier(state.plan, today(), f.horizon) : [];
+      const spread = Object.values(p.tiers).flatMap(t => t.items).filter(i => i.spread && !i.paidMonths && i.amount > 0 && state.plan.items.find(x => x.id === i.id)?.tier !== 'buffer');
+      const period = f.horizon === 'year' ? 'this month' : 'this week';
+      const firstNote = !first ? '' : `
+        ${gone.length ? `<section class="fc-check"><h3>Already gone earlier ${period}</h3><p class="nb-small">These are already in your balance, so they aren’t counted again.</p>
+          <ul class="fc-bd__parts">${gone.map(g => `<li><span>${esc(g.name)} · ${esc(fmtLong(g.date))}</span><b>${g.income ? '+' : '−'}${esc(money(g.amount))}</b></li>`).join('')}</ul></section>` : ''}
+        ${spread.length ? `<section class="fc-check"><h3>${spread.length} ${spread.length === 1 ? 'bill has' : 'bills have'} no date</h3>
+          <p class="nb-small">So the rest of ${period} is estimated: ${esc(money(Math.round(spread.reduce((s, i) => s + i.amount, 0))))} spread evenly. If ${spread.length === 1 ? 'it’s' : 'they’ve'} already gone out ${period}, mark ${spread.length === 1 ? 'it' : 'them'} as paid.</p>
+          <ul class="fc-bd__parts">${spread.map(i => `<li><span>${esc(i.name)}</span><b>about −${esc(money(Math.round(i.amount)))}</b></li>`).join('')}</ul>
+          <div class="nb-row"><button class="nb-button nb-button--secondary" data-do="paidMonth" data-month="${p.start.slice(0, 7)}" data-items="${esc(spread.map(i => i.id).join(','))}">Already paid in ${esc(monthName(p.start.slice(0, 7)))}</button></div></section>` : ''}`;
+      body = `${firstNote}${['income', 'must', 'important', 'nice', 'cancel', 'buffer'].map(tid => tierBlock(p, tid, true)).join('') || '<p class="nb-small">Nothing in or out in this period.</p>'}
         ${p.events.length ? `<h3 class="fc-subhead">Coming up</h3><ul class="fc-bd" role="list">${p.events.map(e => `<li class="fc-bd__item"><div class="fc-bd__row fc-bd__row--static"><span class="fc-bd__name">${esc(e.name)}<small>${esc(fmtDay(e.date))}</small></span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount))}</b></div></li>`).join('')}</ul>` : ''}
         ${(() => {
           const sec = secondIncludes(state.plan), extra = p.outBudgets + (sec === 'all' ? p.outBuffers : 0), all = sec === 'budgets' ? p.balanceBudgets : p.balance;
@@ -974,7 +986,9 @@ function breakdownDialog(frameId, data) {
   const close = dialog(title, `<div class="nb-stack fc-breakdown">${body}<p class="nb-small">Select an item to see or change it.</p></div>`, { wide: true });
   close.body.addEventListener('click', e => {
     const id = e.target.closest('[data-open-item]')?.dataset.openItem;
-    if (id) itemDialog(itemById(id));
+    if (id) return itemDialog(itemById(id));
+    const btn = e.target.closest('[data-do="paidMonth"]');
+    if (btn) { const ids = btn.dataset.items.split(','), m = btn.dataset.month; close(); commit(pl => { for (const k of ids) changePayment(pl, k, m, { status: 'paid' }); }, `Marked ${ids.length} as already paid in ${monthName(m)}`); }
   });
 }
 
@@ -1000,7 +1014,9 @@ function checksDialog() {
       <div class="nb-row"><button class="nb-button" data-do="review">Review suggestions</button><button class="nb-button nb-button--secondary" data-do="withProposed">${state.withProposed ? 'Stop including them' : 'Include them for now'}</button></div></section>`;
     if (c.id === 'undated') return `<section class="fc-check"><h3>${c.items.length} ${c.items.length === 1 ? 'payment has' : 'payments have'} no date</h3>
       <p>Without a date we can’t tell which week ${c.items.length === 1 ? 'it lands' : 'they land'} in, so ${c.items.length === 1 ? 'it’s' : 'they’re'} spread evenly: a quarter of a monthly bill each week. Monthly totals are right, but a single week can look better or worse than it will be. Add the next payment date:</p>
-      ${itemsList(c.items)}</section>`;
+      ${itemsList(c.items)}
+      <p class="nb-small">Or, if ${c.items.length === 1 ? 'it’s' : 'they’ve all'} already gone out this month:</p>
+      <div class="nb-row"><button class="nb-button nb-button--secondary" data-do="paidMonth" data-items="${esc(c.items.map(i => i.id).join(','))}">Already paid in ${esc(monthName(today().slice(0, 7)))}</button></div></section>`;
     if (c.id === 'once') return `<section class="fc-check"><h3>${c.items.length} one-off ${c.items.length === 1 ? 'payment has' : 'payments have'} no date</h3>
       <p>A one-off without a date can’t be placed, so it isn’t counted anywhere. Add when it’s due:</p>${itemsList(c.items)}</section>`;
     if (c.id === 'everyday') return `<section class="fc-check"><h3>No everyday spending is planned</h3>
@@ -1026,6 +1042,7 @@ function checksDialog() {
     if (act === 'review') return reviewDialog();
     if (act === 'withProposed') { state.withProposed = !state.withProposed; close(); render(); return; }
     if (act === 'everyday') return itemDialog(null, { tier: 'buffer', frequency: 'weekly', name: 'Everyday spending' });
+    if (act === 'paidMonth') { const ids = e.target.closest('[data-items]').dataset.items.split(','), m = today().slice(0, 7); close(); commit(pl => { for (const k of ids) changePayment(pl, k, m, { status: 'paid' }); }, `Marked ${ids.length} as already paid in ${monthName(m)}`); }
   });
 }
 
@@ -1053,6 +1070,7 @@ function accountsDialog() {
 }
 
 // ---------- payments: act where you look ----------
+const monthName = m => new Date(m + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
 const fmtLong = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /** The menu on a payment chip: mark paid, skip, change this one, move it, or change it from now on. */
@@ -1060,12 +1078,23 @@ function paymentMenu(chip, frameId) {
   const item = itemById(chip.dataset.item);
   if (!item) return;
   const rows = boardRows(frameId), p = rows[Number(chip.dataset.col)];
+  if (state.mode === 'review') return itemDialog(item);
+  // A bill with no date: it can be marked as already paid for a whole month, or given a date.
+  if (chip.dataset.months) {
+    const months = chip.dataset.months.split(',');
+    const isPaid = m => ['paid', 'skipped'].includes(state.plan.overrides?.[item.id]?.[m]?.status);
+    return openMenu(chip, [
+      { heading: `${item.name} · no date, spread evenly` },
+      ...months.map(m => ({ label: `${isPaid(m) ? 'Not paid yet in' : 'Already paid in'} ${monthName(m)}`, hint: isPaid(m) ? '' : 'It’s in your balance, so it won’t be counted again', run: () => commit(pl => changePayment(pl, item.id, m, { status: isPaid(m) ? null : 'paid' })) })),
+      '-',
+      { label: 'Add the date it’s due…', hint: 'So it lands on the right day', run: () => itemDialog(item) },
+    ]);
+  }
   const pays = (payments(state.plan, item, p.start, p.end) || []);
   const one = pays.length === 1 ? pays[0] : null;
   const allPaid = pays.length && pays.every(x => x.status === 'paid'), allSkipped = pays.length && pays.every(x => x.status === 'skipped');
   const setAll = patch => commit(pl => { for (const x of pays) changePayment(pl, item.id, x.orig, patch); });
   const heading = one ? `${item.name} · ${fmtLong(one.date)}${one.date !== one.orig ? ` (was ${fmtLong(one.orig)})` : ''}` : `${item.name} · ${pays.length} payments in ${p.label}`;
-  if (state.mode === 'review') return itemDialog(item);
   openMenu(chip, [
     { heading },
     ...(item.tier === 'income' ? [] : [{ label: allPaid ? 'Not paid yet' : 'Mark as paid', hint: allPaid ? '' : 'It’s left your account, so it’s in your balance', run: () => setAll({ status: allPaid ? null : 'paid' }) }]),

@@ -136,7 +136,10 @@ export function cleanOverrides(raw) {
   for (const [itemId, byDate] of Object.entries(raw).slice(0, 2000)) {
     if (!/^[\w-]{1,64}$/.test(itemId) || !byDate || typeof byDate !== 'object') continue;
     for (const [d, o] of Object.entries(byDate).slice(0, 400)) {
-      if (!date(d) || !o || typeof o !== 'object') continue;
+      // A date (one payment) or a month (YYYY-MM: an undated bill already paid or skipped that month).
+      const isMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(d);
+      if ((!date(d) && !isMonth) || !o || typeof o !== 'object') continue;
+      if (isMonth) { if (o.status === 'paid' || o.status === 'skipped') (out[itemId] ||= {})[d] = { status: o.status }; continue; }
       const c = {};
       if (o.status === 'paid' || o.status === 'skipped') c.status = o.status;
       if (o.amount != null && o.amount !== '') c.amount = num(o.amount);

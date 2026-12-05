@@ -161,6 +161,7 @@ const abs = n => esc(money(Math.abs(Math.round(n))).replace('−', ''));
 
 /** A chip's state, by shape: paid (tick), skipped (struck), due now (ring), moved or changed (marked), upcoming (plain). */
 function chipState(i, colIndex) {
+  if (i.spread) return i.paidMonths ? 'paid' : 'upcoming';
   const ps = i.payments || [];
   if (ps.length && ps.every(p => p.status === 'paid')) return 'paid';
   if (ps.length && ps.every(p => p.status === 'skipped')) return 'skipped';
@@ -177,7 +178,7 @@ function chipFor(i, { col, tier }) {
   const label = [i.name, money(Math.round(shown)), when && 'due ' + when, STATE_LABEL[state], changed && 'changed this time', i.parts && `made up of ${i.parts} parts`].filter(Boolean).join(', ');
   const note = i.spread ? 'no date, so spread evenly across the weeks' : i.proposed ? 'a suggestion, not confirmed yet' : '';
   const full = note ? `${label}, ${note}` : label;
-  return `<button class="fc-chip" data-act="payment" data-item="${esc(i.id)}" data-col="${col}" data-tier="${tier}" data-orig="${esc((i.payments || []).map(p => p.orig).join(','))}" data-state="${state}" ${changed ? 'data-changed="true"' : ''} ${i.spread ? 'data-spread="true"' : ''} ${i.proposed ? 'data-proposed="true"' : ''} title="${esc(full)}" aria-label="${esc(full)}">
+  return `<button class="fc-chip" data-act="payment" data-item="${esc(i.id)}" data-col="${col}" data-tier="${tier}" data-orig="${esc((i.payments || []).map(p => p.orig).join(','))}" ${i.spread ? `data-months="${esc(i.months.join(','))}"` : ''} data-state="${state}" ${changed ? 'data-changed="true"' : ''} ${i.spread ? 'data-spread="true"' : ''} ${i.proposed ? 'data-proposed="true"' : ''} title="${esc(full)}" aria-label="${esc(full)}">
     ${state === 'paid' ? `<span class="fc-chip__mark" aria-hidden="true">${ICONS.check}</span>` : state === 'due' ? '<span class="fc-chip__ring" aria-hidden="true"></span>' : ''}
     <span class="fc-chip__name">${esc(i.name)}</span>${changed ? '<span class="fc-chip__moved" aria-hidden="true">↷</span>' : ''}${i.parts ? `<small class="fc-chip__parts" aria-hidden="true">${i.parts}</small>` : ''}<b>${esc(money(Math.round(shown)))}</b></button>`;
 }
