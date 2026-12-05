@@ -13,6 +13,41 @@
   --fc-toolbar-h: 64px;
 }
 
+/* ---------- Yellow look ----------
+   A warm yellow palette on top of Stead (keeps its serif display type and softer radii). Set data-fc-look="yellow" on <html>.
+   Yellow is a fill colour with dark ink on it, never a text colour. On cream, solid yellow is too faint for shapes on their own
+   (1.6:1), so light mode uses deep amber (--fc-strong, 5.2:1) where a fill has to stand out by itself. */
+:root[data-fc-look="yellow"] {
+  --nb-surface: #fffcf0; --nb-ink: #2e2508; --nb-muted: #5f5221; --nb-faint: #857636; --nb-line: #ede4c4;
+  --nb-panel: #faf1cf; --nb-field: #ffffff; --nb-accent: #f5c518; --nb-accent-hover: #e8b800; --nb-accent-ink: #2e2508;
+  --nb-ring: #8a6500; --nb-error: #a33d32; --nb-scrim: rgb(46 37 8 / .5);
+  --nb-em: #7a6110; --nb-input-bg: #ffffff; --nb-input-line: #857636; --nb-paper: #fffdf5; --nb-paper-ink: #2e2508;
+  --fc-strong: #8a6500;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-fc-look="yellow"][data-nb-app]:not([data-theme="light"]) {
+    --nb-surface: #16130a; --nb-ink: #f7f0d6; --nb-muted: #d2c590; --nb-faint: #a3955f; --nb-line: #3b331a;
+    --nb-panel: #221d0f; --nb-field: #1c180c; --nb-accent: #f7cf3d; --nb-accent-hover: #ffdc5c; --nb-accent-ink: #1e1904;
+    --nb-ring: #f7cf3d; --nb-error: #ffb3a7; --nb-scrim: rgb(0 0 0 / .62);
+    --nb-em: #e6c75a; --nb-input-bg: #1c180c; --nb-input-line: #8c7d47; --nb-paper: #f7f0d8; --nb-paper-ink: #2e2508;
+    --fc-strong: #f7cf3d;
+    color-scheme: dark;
+  }
+}
+:root[data-fc-look="yellow"][data-theme="dark"] {
+  --nb-surface: #16130a; --nb-ink: #f7f0d6; --nb-muted: #d2c590; --nb-faint: #a3955f; --nb-line: #3b331a;
+  --nb-panel: #221d0f; --nb-field: #1c180c; --nb-accent: #f7cf3d; --nb-accent-hover: #ffdc5c; --nb-accent-ink: #1e1904;
+  --nb-ring: #f7cf3d; --nb-error: #ffb3a7; --nb-scrim: rgb(0 0 0 / .62);
+  --nb-em: #e6c75a; --nb-input-bg: #1c180c; --nb-input-line: #8c7d47; --nb-paper: #f7f0d8; --nb-paper-ink: #2e2508;
+  --fc-strong: #f7cf3d;
+  color-scheme: dark;
+}
+/* Shapes that must read on their own: amber fill, or a dark edge around the yellow. */
+[data-fc-look="yellow"] .fc-runway__fill { background: var(--fc-strong); }
+[data-fc-look="yellow"] .fc-brand svg { color: var(--fc-strong); }
+[data-fc-look="yellow"] :is(.nb-status--done, .fc-mini--solid, .nb-segmented > [aria-checked="true"], .fc-seg-radio input:checked + span) { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
+
 html, body { height: 100%; }
 body { overflow: hidden; background: var(--fc-canvas); }
 * { scrollbar-width: thin; scrollbar-color: var(--nb-line) transparent; }
