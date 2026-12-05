@@ -29,7 +29,7 @@ export const ASSISTANT_PROMPT = `I'm using Finance Canvas to get a clear, calm p
     { "ref": "bonus", "name": "Annual bonus", "date": "2027-03-31", "amount": 1200, "direction": "in" }
   ],
   "lists": [
-    { "title": "Could stop this week", "items": ["ref-of-an-item"] }
+    { "title": "Ask the solicitor", "items": ["ref-of-an-item"] }
   ]
 }
 \`\`\`
@@ -42,5 +42,6 @@ Rules:
 - If one payment covers several things (an Apple, Google, Amazon or PayPal charge, say) and you can tell what's in it, add "parts": [{ "name": "iCloud+", "amount": 2.99 }, ...]. If you can't tell, leave "parts" out.
 - Don't include individual transactions, account numbers, sort codes or card numbers.
 - Only include "events" for dated one-off changes you can actually see or that I've told you about.
+- "lists" are optional. Only add one for something the tiers don't already say, like questions for a solicitor or things to check with the bank. Don't make lists such as "fixed costs", "essentials", "could stop" or "nice to have": the tiers already do that.
 
 Please keep the tone gentle and plain. Don't recommend specific financial products. If anything suggests I'm behind on priority bills or in serious difficulty, mention that free, confidential help is available from StepChange, Citizens Advice or National Debtline.`;

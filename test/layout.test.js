@@ -39,7 +39,7 @@ test('snapRect snaps to grid and nearby edges', () => {
   assert.equal(r.x, 204);
 });
 
-import { pushDown, tidy } from '../src/layout.js';
+import { pushDown, tidy, resolveAll } from '../src/layout.js';
 
 test('pushDown moves overlapped frames below the grown one, and cascades', () => {
   const layout = { a: { x: 0, y: 0, w: 300, h: 500 }, b: { x: 0, y: 324, w: 300, h: 200 }, c: { x: 0, y: 548, w: 300, h: 200 }, d: { x: 400, y: 0, w: 300, h: 300 } };
@@ -80,4 +80,13 @@ test('tidy packs tightly with even gaps, keeps the first frame first, and follow
   const wide = tidy(layout, frames, { aspect: 32 / 9 }).layout, tall = tidy(layout, frames, { aspect: 9 / 16 }).layout;
   const ratio = L => { const r = Object.values(L); return Math.max(...r.map(x => x.x + x.w)) / Math.max(...r.map(x => x.y + x.h)); };
   assert.ok(ratio(wide) > ratio(tall), 'a wider screen gives a wider tidy');
+});
+
+test('resolveAll clears every overlap, keeping the top frames where they are', () => {
+  const layout = { board: { x: 0, y: 0, w: 2000, h: 900 }, a: { x: 0, y: 700, w: 368, h: 560 }, b: { x: 400, y: 650, w: 960, h: 232 }, c: { x: 2100, y: 0, w: 300, h: 300 } };
+  const out = resolveAll(layout, []);
+  assert.deepEqual([out.board.x, out.board.y], [0, 0]);
+  assert.equal(out.c.y, 0, 'not in the way, not moved');
+  const r = Object.values(out);
+  for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) { const A = r[i], B = r[j]; assert.ok(!(A.x < B.x + B.w && B.x < A.x + A.w && A.y < B.y + B.h && B.y < A.y + A.h)); }
 });

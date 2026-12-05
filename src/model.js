@@ -243,7 +243,11 @@ export function mergeProposal(plan, raw) {
   take(next.items, raw.items, cleanItem, sameItem);
   take(next.accounts, raw.accounts, cleanAccount, (a, b) => (a.ref && a.ref === b.ref) || a.name.toLowerCase() === b.name.toLowerCase());
   take(next.events, raw.events, cleanEvent, (a, b) => (a.ref && a.ref === b.ref) || (a.name.toLowerCase() === b.name.toLowerCase() && a.date === b.date));
+  // Lists that just repeat the rows ('Fixed and hard to move', 'Could stop this week'...) are skipped: each payment's
+  // row already says the same thing, and two places for one idea is confusing.
+  const rowLike = /\b(fixed|hard to move|must|essential|priority|important|could (stop|cancel)|cancel|nice to have|discretionary|budget|buffer|income|money in)\b/i;
   for (const l of (raw.lists || []).slice(0, 20)) {
+    if (rowLike.test(String(l.title || ''))) { res.skippedLists = (res.skippedLists || 0) + 1; continue; }
     const refs = new Set((l.items || []).map(String));
     const members = next.items.filter(i => (i.ref && refs.has(i.ref)) || refs.has(i.name)).map(i => i.id);
     next.frames.push(cleanFrame({ kind: 'list', title: str(l.title, 80) || 'From your assistant', members, orientation: 'vertical' }, next.frames.length));

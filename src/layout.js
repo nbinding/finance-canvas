@@ -194,6 +194,18 @@ function skyline(items, maxW) {
 }
 
 /**
+ * A final check over the whole layout: going top to bottom, anything overlapping a frame above it (or closer than the
+ * usual gap) is moved down. Used after anything that can change sizes behind the scenes, like leaving Columns.
+ */
+export function resolveAll(layout, frames) {
+  const hidden = new Set(frames.filter(f => f.hidden).map(f => f.id));
+  let out = layout;
+  const ids = Object.keys(layout).filter(k => !hidden.has(k)).sort((a, b) => layout[a].y - layout[b].y || layout[a].x - layout[b].x);
+  for (const id of ids) out = pushDown(out, frames.filter(f => !f.hidden), id);
+  return out;
+}
+
+/**
  * Tidy up: pack every frame tightly, in reading order, with even gaps, into a shape that matches the screen.
  * Reading order comes from where frames sit now (top to bottom, then left to right), so the person's arrangement
  * still decides what comes first. The packing width is chosen from a range of candidates to get the bounding box

@@ -113,12 +113,21 @@ body[data-mode="review"] .fc-frame__title { padding-left: 12px; }
 .fc-subhead { margin: 18px 0 6px; font-size: var(--nb-text-xs); font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--nb-muted); }
 
 /* Semantic zoom: mid hides card detail; far shows only titles, totals and status. */
-.fc-world[data-lod="mid"] :is(.fc-card__meta, .fc-card__reason, .fc-hint, .fc-card__actions, .fc-board__sub, .fc-chip) { display: none; }
+/* Semantic zoom only changes what's shown, never how big anything is: details are hidden in place (visibility),
+   so frames keep exactly the same size at every zoom and nothing can grow over its neighbours when you zoom back in. */
+.fc-world[data-lod="mid"] :is(.fc-card__meta, .fc-card__reason, .fc-hint, .fc-card__actions, .fc-board__sub, .fc-chip) { visibility: hidden; }
 .fc-world[data-lod="far"] .fc-frame__body { visibility: hidden; }
-.fc-world[data-lod="far"] .fc-frame__head { min-height: 96px; border-bottom: 0; }
-.fc-world[data-lod="far"] .fc-frame__title { font-size: 2.6rem; }
-.fc-world[data-lod="far"] .fc-frame__total { font-size: 2rem; }
-.fc-world[data-lod="far"] :is(.fc-grip, .fc-frame__menu, .fc-seg, .fc-frame__resize) { display: none; }
+.fc-world[data-lod="far"] .fc-frame__head { border-bottom-color: transparent; }
+/* Frames are size containers along their width, so the far-zoom label can scale down to fit narrow frames. */
+body:is([data-cls="ultrawide"], [data-cls="desktop"]) .fc-frame { container-type: inline-size; }
+/* Far out, each frame shows its name as a label inside its own box, sized to read at ~15px on screen. It wraps and is
+   clipped by the frame, so it can't run into a neighbour or change any size. */
+.fc-world[data-lod="far"] .fc-frame__head { visibility: hidden; }
+.fc-world[data-lod="far"] .fc-frame::after { content: attr(data-label); position: absolute; inset: 0; z-index: 2; overflow: hidden; padding: calc(12px / var(--fc-zoom, 1));
+  border-radius: inherit; background: var(--fc-frame); color: var(--nb-ink); font: 600 min(calc(15px / var(--fc-zoom, 1)), 13cqi) / 1.2 var(--nb-font-display); overflow-wrap: break-word; hyphens: auto;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.fc-world[data-lod="far"] .fc-frame--sticky::after { background: var(--fc-sticky); color: var(--fc-sticky-ink); }
+.fc-world[data-lod="far"] :is(.fc-grip, .fc-frame__menu, .fc-seg, .fc-frame__resize) { visibility: hidden; }
 
 /* ---------- lists: run down (vertical) or across (horizontal) ---------- */
 .fc-list { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; }
@@ -156,7 +165,7 @@ body.is-tracking, body.is-tracking * { user-select: none !important; -webkit-use
 .fc-frame__edge--r { top: var(--nb-radius-lg); bottom: var(--nb-radius-lg); right: calc(-6 * var(--fc-h)); width: calc(12 * var(--fc-h)); cursor: ew-resize; }
 .fc-frame__edge--b { left: var(--nb-radius-lg); right: var(--nb-radius-lg); bottom: calc(-6 * var(--fc-h)); height: calc(12 * var(--fc-h)); cursor: ns-resize; }
 .fc-frame__edge:hover { background: color-mix(in srgb, var(--nb-ink) 12%, transparent); border-radius: var(--nb-radius-pill); }
-.fc-world[data-lod="far"] .fc-frame__edge { display: none; }
+.fc-world[data-lod="far"] .fc-frame__edge { visibility: hidden; }
 body:is([data-cls="tablet"], [data-cls="mobile"]) .fc-frame__edge { display: none; }
 .fc-mini { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 4px 10px; border: 0; border-radius: var(--nb-radius-sm); background: none; box-shadow: inset 0 0 0 1.5px var(--nb-ink); color: var(--nb-ink); font-size: var(--nb-text-xs); font-weight: 600; }
 .fc-mini svg { width: 14px; height: 14px; }

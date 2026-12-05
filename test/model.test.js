@@ -32,7 +32,7 @@ test('proposals arrive as proposed, dedupe by ref, and never overwrite confirmed
   const proposal = { format: 'finance-canvas-proposal', items: [
     { ref: 'r1', name: 'Netflix', amount: 10.99, tier: 'nice' },
     { name: 'Rent', amount: 950, frequency: 'monthly' },
-  ], lists: [{ title: 'Cancel this week', items: ['r1'] }] };
+  ], lists: [{ title: 'Things to check', items: ['r1'] }] };
   const a = mergeProposal(plan, proposal);
   assert.equal(a.added, 2);
   assert.equal(a.skipped, 1);
@@ -88,4 +88,10 @@ test('an old second 12-month board is merged into the one zoomable board', () =>
   assert.deepEqual(p.frames.map(f => f.id), ['w', 'mine']);
   assert.equal(p.frames[0].title, '', 'title follows the zoom now');
   assert.equal(p.frames[1].title, 'Retirement');
+});
+
+test('assistant lists that repeat the rows are skipped; others are kept', () => {
+  const r = mergeProposal(createPlan(), { items: [{ ref: 'a', name: 'Rent', amount: 900, tier: 'must' }], lists: [{ title: 'Fixed and hard to move', items: ['a'] }, { title: 'Could stop this week', items: ['a'] }, { title: 'Ask the solicitor', items: ['a'] }] });
+  assert.equal(r.skippedLists, 2);
+  assert.deepEqual(r.plan.frames.filter(f => f.kind === 'list').map(f => f.title), ['Ask the solicitor']);
 });

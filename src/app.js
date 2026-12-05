@@ -3,7 +3,7 @@
 import { overlay, toast, copy, onHold, esc, money, amountWords, mark } from '../ds/js/nb.js';
 import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed, checks, balanceToday, secondIncludes, goneEarlier } from './engine.js';
 import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
-import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy } from './layout.js';
+import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy, resolveAll } from './layout.js';
 import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
 import { frame as renderFrame, frameTitle, ICONS, per, card, boardCycle } from './render.js';
 import { createStage } from './stage.js';
@@ -163,9 +163,23 @@ function render() {
     worldEl.style.width = b.x + b.w + 'px'; worldEl.style.height = b.y + b.h + 'px';
   } else { worldEl.style.width = ''; worldEl.style.height = ''; }
   stage.apply();
-  if (cols) rowHeight(); else syncBoards();
+  if (cols) rowHeight(); else { syncBoards(); settleAll(); }
   renderDock(); renderToolbar(); renderSaved();
   restoreFocus(focus);
+}
+
+/** After every render of the free layout: if anything overlaps (whatever caused it), move it down and save. */
+function settleAll() {
+  if (!isSpatial(state.cls) || isColumns()) return;
+  const before = state.plan.layouts[state.cls];
+  const after = resolveAll(before, state.plan.frames);
+  const moved = Object.keys(after).filter(k => after[k].y !== before[k].y);
+  if (!moved.length) return;
+  state.plan.layouts[state.cls] = after;
+  for (const k of moved) { const el = document.getElementById('f-' + k); if (el) { el.classList.add('is-pushed'); el.style.top = after[k].y + 'px'; setTimeout(() => el.classList.remove('is-pushed'), 200); } }
+  const b = bounds(Object.values(after));
+  worldEl.style.width = b.x + b.w + 'px'; worldEl.style.height = b.y + b.h + 'px';
+  persist();
 }
 
 /**
