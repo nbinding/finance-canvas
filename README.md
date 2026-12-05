@@ -39,6 +39,14 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
   - Row names open a drawer listing everything in that row.
   - **What if** (from "Could stop") switches things off and previews the difference before anything is cancelled.
   - Arrow keys move around the board. Enter opens a cell; Space opens a week.
+- **Balances you can trust.**
+  - The weeks start from today's money. If your balances are a few days old, everything due since then is taken off, and the corner shows "Estimated today" and the date the balance came from.
+  - **Check the numbers** (under the answers) flags anything that would make closing balances wrong, each with a fix:
+    - balances out of date
+    - suggestions not yet counted (you can count them for now as a preview)
+    - bills with no date (spread evenly, shown with a dotted underline)
+    - one-offs with no date (not counted)
+    - no everyday spending planned
 - **Nothing is hidden, and every number can be opened.**
   - On a horizon board, "+N more" opens that whole week or month, and the board grows to fit while the frames below move down. "Show every item" in the board's menu opens every week at once.
   - Every total (cells, week totals, row headers, "£1,557 a month") opens a breakdown of what it's made of, down to each payment's due date.

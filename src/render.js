@@ -1,7 +1,7 @@
 // HTML for frames and cards. Every value that came from a person, a file or an assistant goes through esc().
 
 import { esc, money } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, monthly, project, runway, describeRunway, stability, counts, answers, payCycle, liquid, owed, dailyBalances } from './engine.js';
+import { FREQUENCIES, HORIZONS, monthly, project, runway, describeRunway, stability, counts, answers, payCycle, liquid, owed, dailyBalances, balanceToday, checks } from './engine.js';
 import { TIERS, tierById, ACCOUNT_TYPES, SOURCES } from './model.js';
 import { BOARD_COL_W, BOARD_GUTTER_W } from './layout.js';
 
@@ -175,7 +175,9 @@ function chipFor(i, { col, tier }) {
   const when = i.dates?.length ? i.dates.map(d => fmtDate(d)).join(', ') : '';
   const shown = state === 'paid' || state === 'skipped' ? i.full : i.amount;
   const label = [i.name, money(Math.round(shown)), when && 'due ' + when, STATE_LABEL[state], changed && 'changed this time', i.parts && `made up of ${i.parts} parts`].filter(Boolean).join(', ');
-  return `<button class="fc-chip" data-act="payment" data-item="${esc(i.id)}" data-col="${col}" data-tier="${tier}" data-orig="${esc((i.payments || []).map(p => p.orig).join(','))}" data-state="${state}" ${changed ? 'data-changed="true"' : ''} title="${esc(label)}" aria-label="${esc(label)}">
+  const note = i.spread ? 'no date, so spread evenly across the weeks' : i.proposed ? 'a suggestion, not confirmed yet' : '';
+  const full = note ? `${label}, ${note}` : label;
+  return `<button class="fc-chip" data-act="payment" data-item="${esc(i.id)}" data-col="${col}" data-tier="${tier}" data-orig="${esc((i.payments || []).map(p => p.orig).join(','))}" data-state="${state}" ${changed ? 'data-changed="true"' : ''} ${i.spread ? 'data-spread="true"' : ''} ${i.proposed ? 'data-proposed="true"' : ''} title="${esc(full)}" aria-label="${esc(full)}">
     ${state === 'paid' ? `<span class="fc-chip__mark" aria-hidden="true">${ICONS.check}</span>` : state === 'due' ? '<span class="fc-chip__ring" aria-hidden="true"></span>' : ''}
     <span class="fc-chip__name">${esc(i.name)}</span>${changed ? '<span class="fc-chip__moved" aria-hidden="true">↷</span>' : ''}${i.parts ? `<small class="fc-chip__parts" aria-hidden="true">${i.parts}</small>` : ''}<b>${esc(money(Math.round(shown)))}</b></button>`;
 }
@@ -237,7 +239,7 @@ function balanceLine(rows, { id, height = 76, label = true, days = null }) {
 
 /** The three answers, each a button that opens its working; plus the what-if preview bar when something is switched off. */
 function answerStrip(plan, frame, ctx, cycle) {
-  const a = answers(plan, ctx.from, { cycle, exclude: ctx.whatIf });
+  const a = answers(plan, ctx.from, { cycle, exclude: ctx.whatIf, includeProposed: !!ctx.withProposed });
   const unit = cycle ? 'this pay period' : 'this week';
   const lowest = !a.hasAccounts
     ? `<button class="fc-answer" data-act="addAccount"><span class="fc-answer__q">Lowest point</span><strong>Add your accounts</strong><small>to see your balance week by week</small></button>`
@@ -246,20 +248,28 @@ function answerStrip(plan, frame, ctx, cycle) {
   const preview = ctx.whatIf?.size ? `<div class="fc-preview" role="status">
       <p><strong>Previewing without ${ctx.whatIf.size} ${ctx.whatIf.size === 1 ? 'thing' : 'things'}:</strong> ${esc(money(Math.round(a.stopped)))} a month back${a.lowest ? `, lowest point ${a.lowest.balance < 0 ? abs(a.lowest.balance) + ' short' : esc(money(Math.round(a.lowest.balance))) + ' left'}` : ''}.</p>
       <button class="fc-mini fc-mini--solid" data-act="whatIfApply">Cancel them for real</button><button class="fc-mini" data-act="whatIfClear">Stop previewing</button></div>` : '';
+  const withP = ctx.withProposed ? `<div class="fc-preview" role="status"><p><strong>Counting suggestions as if they were confirmed.</strong> Dotted payments are suggestions.</p>
+      <button class="fc-mini fc-mini--solid" data-act="review">Review them</button><button class="fc-mini" data-act="withProposedOff">Stop</button></div>` : '';
+  const issues = checks(plan, ctx.from);
+  const checkLine = `<button class="fc-checkline" data-act="checks" ${issues.length ? 'data-issues="true"' : ''}>
+      ${issues.length ? `<span class="nb-status nb-status--later nb-status--sm" aria-hidden="true">?</span><span><strong>${issues.length} ${issues.length === 1 ? 'thing' : 'things'} could make these balances wrong.</strong> Check them</span>`
+        : `<span class="nb-status nb-status--done nb-status--sm" aria-hidden="true">${ICONS.check}</span><span>Balances start from your accounts today, with every payment on its date. How it’s worked out</span>`}</button>`;
   return `<div class="fc-strip" role="group" aria-label="Your three answers">
-      <button class="fc-answer" data-act="breakdown" data-col="0" data-tier="must"><span class="fc-answer__q">Must pay ${unit}</span><strong>${esc(money(Math.round(a.mustNow)))}</strong><small>${a.mustCount ? `${a.mustCount} ${a.mustCount === 1 ? 'payment' : 'payments'} still to go` : 'Nothing left to pay'}</small></button>
+      <button class="fc-answer" data-act="breakdown" data-col="0" data-tier="must"><span class="fc-answer__q">Must pay ${unit}</span><strong>${esc(money(Math.round(a.mustNow)))}</strong><small>${a.mustCount ? `${a.mustCount} ${a.mustCount === 1 ? 'payment' : 'payments'} still to go` : a.mustNow >= 0.5 ? 'Spread from payments with no date' : 'Nothing left to pay'}</small></button>
       ${lowest}
       <button class="fc-answer" data-act="whatIf"><span class="fc-answer__q">Could stop</span><strong>${esc(money(Math.round(a.couldStop)))}<small> a month</small></strong><small>Try switching things off</small></button>
-    </div>${preview}`;
+    </div>${checkLine}${withP}${preview}`;
 }
 
 /** The board's corner: what's in the accounts today, which every column's balance starts from. */
 function accountsCorner(plan) {
   const confirmed = plan.accounts.filter(a => a.status === 'confirmed'), waiting = plan.accounts.filter(a => a.status === 'proposed').length;
   if (!confirmed.length) return `<button class="fc-corner" data-act="accounts"><small>Your accounts</small><strong>Add them</strong><small>${waiting ? `${waiting} waiting to confirm` : 'so the weeks start from real money'}</small></button>`;
-  const cash = liquid(plan), debt = owed(plan);
-  return `<button class="fc-corner" data-act="accounts" aria-label="In your accounts today: ${esc(money(Math.round(cash)))}. Open your accounts.">
-    <small>In your accounts</small><strong>${cash < 0 ? '−' : ''}${abs(cash)}</strong>
+  const bt = balanceToday(plan), cash = bt.amount, debt = owed(plan);
+  const stale = bt.asOf && bt.days >= 2;
+  const fmt = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return `<button class="fc-corner" data-act="accounts" aria-label="In your accounts today: about ${esc(money(Math.round(cash)))}. Open your accounts.">
+    <small>${stale ? 'Estimated today' : 'In your accounts'}</small><strong>${cash < 0 ? '−' : ''}${abs(cash)}</strong>${stale ? `<small>From ${esc(fmt(bt.asOf))}: ${esc(abs(bt.base))}</small>` : ''}
     <small>${confirmed.length} ${confirmed.length === 1 ? 'account' : 'accounts'}${debt ? ` · ${abs(debt)} owed` : ''}${waiting ? ` · ${waiting} to confirm` : ''}</small></button>`;
 }
 
@@ -268,8 +278,9 @@ function boardFrame(frame, plan, pos, ctx) {
   const { cls, mobilePeriod = 0, from, expanded, whatIf } = ctx;
   const cycleItem = frame.cycle ? plan.items.find(i => i.id === frame.cycle) : null;
   const cycle = frame.horizon === 'now' ? payCycle(cycleItem) : null;
-  const rows = project(plan, frame.horizon, from, { cycle, exclude: whatIf });
-  const days = dailyBalances(plan, rows, { exclude: whatIf });
+  const opts = { cycle, exclude: whatIf, includeProposed: !!ctx.withProposed };
+  const rows = project(plan, frame.horizon, from, opts);
+  const days = dailyBalances(plan, rows, opts);
   const detailed = frame.horizon === 'now' || frame.horizon === 'year';
   // Without any accounts the running balance starts at zero, so "short" would just be alarming noise.
   const hasAccounts = plan.accounts.some(a => a.status === 'confirmed');

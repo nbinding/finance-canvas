@@ -1,7 +1,7 @@
 // Finance Canvas: the app. State, saving on this device, rendering, menus, dialogs, import and export.
 
 import { overlay, toast, copy, onHold, esc, money, amountWords, mark } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed } from './engine.js';
+import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed, checks, balanceToday } from './engine.js';
 import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
 import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy } from './layout.js';
 import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
@@ -32,6 +32,7 @@ const state = {
   expanded: {},   // board id → Set of opened column indexes (view state, not saved)
   displaced: {},  // board id → { frame id: px pushed down } so frames can come back up when the board shrinks
   whatIf: new Set(), // items switched off for a what-if preview (not saved until made real)
+  withProposed: false, // preview: count suggestions as if confirmed
   history: [],
   saved: true,
 };
@@ -149,7 +150,7 @@ function render() {
   const cols = isColumns();
   document.body.dataset.arrange = cols ? 'columns' : '';
   document.querySelector('[data-act="arrangeColumns"]')?.setAttribute('aria-pressed', String(cols));
-  const ctx = { cls: state.cls, mode: state.mode, periods: state.periods, expanded: state.expanded, whatIf: state.whatIf, from: today() };
+  const ctx = { cls: state.cls, mode: state.mode, periods: state.periods, expanded: state.expanded, whatIf: state.whatIf, withProposed: state.withProposed, from: today() };
   const frames = plan.frames.filter(f => !f.hidden).sort((a, b) => a.order - b.order);
   worldEl.innerHTML = frames.map(f => renderFrame(f, plan, spatial ? (cols ? { w: layout[f.id].w, minH: layout[f.id].minH } : layout[f.id]) : null, ctx)).join('');
   if (cols) { worldEl.style.width = ''; worldEl.style.height = ''; }
@@ -290,7 +291,7 @@ function gotoFrame(id, { flash } = {}) {
 function boardRows(frameId) {
   const f = state.plan.frames.find(x => x.id === frameId);
   const cycle = f.horizon === 'now' ? payCycle(state.plan.items.find(i => i.id === f.cycle)) : null;
-  return project(state.plan, f.horizon, today(), { cycle, exclude: state.whatIf });
+  return project(state.plan, f.horizon, today(), { cycle, exclude: state.whatIf, includeProposed: state.withProposed });
 }
 const changePayment = (pl, itemId, orig, patch) => {
   const byDate = (pl.overrides ||= {})[itemId] ||= {};
@@ -511,14 +512,14 @@ const sentence = s => (s ? (/[.!?]$/.test(s.trim()) ? s.trim() : s.trim() + '.')
 
 function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
   const isNew = !item;
-  const it = item || cleanItem({ tier: defaults.tier || 'must', frequency: 'monthly', name: '' });
+  const it = item || cleanItem({ tier: defaults.tier || 'must', frequency: defaults.frequency || 'monthly', name: defaults.name || '' });
   const memberOf = new Set(lists().filter(l => l.members.includes(it.id)).map(l => l.id));
   const close = dialog(isNew ? 'Add a cost or money in' : it.name, `
     <form class="nb-stack fc-form" id="itemform" novalidate>
       ${isNew ? `<div class="fc-presets" role="group" aria-label="Common things">${PRESETS.map((p, i) => `<button type="button" class="nb-chip nb-chip--sm" data-preset="${i}">${esc(p.name)}</button>`).join('')}</div>` : ''}
       ${it.status === 'proposed' ? `<div class="nb-note"><span class="nb-status nb-status--later nb-status--sm" aria-hidden="true">?</span><p><strong>Suggested${it.source !== 'manual' ? ' · ' + esc(SOURCES[it.source]) : ''}.</strong> ${esc(sentence(it.reason) || 'Check the details, then confirm.')} It won’t count until you confirm it.</p></div>` : ''}
-      ${field('Name', `<input class="nb-input" name="name" value="${esc(isNew ? '' : it.name)}" required autocomplete="off" data-nb-autofocus>`)}
-      ${moneyField('amount', it.amount || '', 'Amount')}
+      ${field('Name', `<input class="nb-input" name="name" value="${esc(isNew ? defaults.name || '' : it.name)}" required autocomplete="off" ${defaults.name ? '' : 'data-nb-autofocus'}>`)}
+      ${moneyField('amount', it.amount || '', 'Amount').replace(defaults.name ? 'autocomplete="off"' : '\u0000', 'autocomplete="off" data-nb-autofocus')}
       ${field('How often', `<select class="nb-select" name="frequency">${Object.entries(FREQUENCIES).map(([k, f]) => `<option value="${k}" ${k === it.frequency ? 'selected' : ''}>${k === 'once' ? 'Just once' : f.label[0].toUpperCase() + f.label.slice(1)}</option>`).join('')}</select>`)}
       ${field('Next payment', `<input class="nb-input" type="date" name="nextDate" value="${esc(it.nextDate || '')}">`, 'Optional. Lets the weekly view show the right week.')}
       <fieldset class="fc-fieldset"><legend class="nb-field__label">Where it goes</legend>
@@ -953,6 +954,50 @@ const partRow = (pt = {}) => `<div class="fc-part" ${pt.id ? `data-part="${esc(p
     ${pt.id ? `<button type="button" class="fc-mini" data-do="splitPart" title="Make this its own item, so it can go in a different row">Split out</button>` : ''}
     <button type="button" class="nb-icon-button" data-do="removePart" aria-label="Remove this part">${ICONS.x}</button></div>`;
 
+/** How the balances are worked out, and what could make them wrong, each with a way to fix it. */
+function checksDialog() {
+  const p = state.plan, list = checks(p, today()), bt = balanceToday(p);
+  const fmt = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const itemsList = items => `<div class="fc-presets">${items.map(i => `<button class="nb-chip nb-chip--sm" data-open-item="${esc(i.id)}">${esc(i.name)}</button>`).join('')}</div>`;
+  const blocks = list.map(c => {
+    if (c.id === 'stale') return `<section class="fc-check"><h3>Your balances are from ${esc(fmt(c.asOf))}, ${c.days} days ago</h3>
+      <p>So we’ve estimated today’s money by taking off what was due since${c.moves.length ? '' : ' (nothing dated, so only spread costs)'}: ${esc(money(Math.round(bt.base)))} then, about <strong>${esc(money(Math.round(bt.amount)))}</strong> now.</p>
+      ${c.moves.length ? `<ul class="fc-bd__parts">${c.moves.slice(0, 8).map(m => `<li><span>${esc(m.name)} · ${esc(fmt(m.date))}</span><b>${m.amount < 0 ? '−' : '+'}${esc(money(Math.abs(m.amount)))}</b></li>`).join('')}</ul>` : ''}
+      <p class="nb-small">For exact weeks, update your balances. If something above didn’t go out, mark it as skipped on the board.</p>
+      <div class="nb-row"><button class="nb-button nb-button--secondary" data-do="accounts">Update my balances</button></div></section>`;
+    if (c.id === 'proposed') return `<section class="fc-check"><h3>${c.count ? `${c.count} suggested ${c.count === 1 ? 'payment isn’t' : 'payments aren’t'} counted yet` : `${c.accounts} suggested ${c.accounts === 1 ? 'account isn’t' : 'accounts aren’t'} counted yet`}</h3>
+      <p>Suggestions from your assistant don’t count until you confirm them${c.count ? `: about ${esc(money(Math.round(c.monthlyOut)))} a month going out${c.monthlyIn ? ` and ${esc(money(Math.round(c.monthlyIn)))} coming in` : ''}` : ''}${c.accounts ? `${c.count ? ', plus ' : ''}${c.count ? `${c.accounts} ${c.accounts === 1 ? 'account' : 'accounts'}` : ''}` : ''}. Until then, your weeks may look ${c.monthlyOut > c.monthlyIn ? 'better' : 'different'} than they will be.</p>
+      <div class="nb-row"><button class="nb-button" data-do="review">Review suggestions</button><button class="nb-button nb-button--secondary" data-do="withProposed">${state.withProposed ? 'Stop counting them' : 'Count them for now'}</button></div></section>`;
+    if (c.id === 'undated') return `<section class="fc-check"><h3>${c.items.length} ${c.items.length === 1 ? 'payment has' : 'payments have'} no date</h3>
+      <p>Without a date we can’t tell which week ${c.items.length === 1 ? 'it lands' : 'they land'} in, so ${c.items.length === 1 ? 'it’s' : 'they’re'} spread evenly: a quarter of a monthly bill each week. Monthly totals are right, but a single week can look better or worse than it will be. Add the next payment date:</p>
+      ${itemsList(c.items)}</section>`;
+    if (c.id === 'once') return `<section class="fc-check"><h3>${c.items.length} one-off ${c.items.length === 1 ? 'payment has' : 'payments have'} no date</h3>
+      <p>A one-off without a date can’t be placed, so it isn’t counted anywhere. Add when it’s due:</p>${itemsList(c.items)}</section>`;
+    if (c.id === 'everyday') return `<section class="fc-check"><h3>No everyday spending is planned</h3>
+      <p>Food, fuel, kids’ costs, cash: if none of these are in Budgets & buffers, every week will look better than it really is. A rough weekly figure is fine.</p>
+      <div class="nb-row"><button class="nb-button nb-button--secondary" data-do="everyday">Add a weekly budget</button></div></section>`;
+    return '';
+  }).join('');
+  const close = dialog(list.length ? 'Check the numbers' : 'How the balances are worked out', `<div class="nb-stack fc-checks">
+      ${blocks || '<p class="nb-small">Nothing looks off.</p>'}
+      <details class="nb-disclosure" ${list.length ? '' : 'open'}><summary>How each week’s balance is worked out</summary>
+        <ol class="fc-steps fc-small">
+          <li><strong>Start:</strong> what’s in your current accounts, savings and cash${bt.asOf && bt.days >= 2 ? ', rolled forward to today as above' : ''}. Cards and loans aren’t taken off, because their repayments are planned as payments.</li>
+          <li><strong>Each payment lands on its date</strong>, using any one-off change you’ve made (paid, skipped, moved, different amount). Paid and skipped ones don’t count again.</li>
+          <li><strong>Payments without a date</strong> are spread evenly. Suggestions only count once confirmed.</li>
+          <li><strong>End of the week</strong> = start + money in − money out. That becomes the next week’s start.</li>
+        </ol></details>
+    </div>`, { wide: true });
+  close.body.addEventListener('click', e => {
+    const id = e.target.closest('[data-open-item]')?.dataset.openItem, act = e.target.closest('[data-do]')?.dataset.do;
+    if (id) return itemDialog(itemById(id));
+    if (act === 'accounts') return accountsDialog();
+    if (act === 'review') return reviewDialog();
+    if (act === 'withProposed') { state.withProposed = !state.withProposed; close(); render(); return; }
+    if (act === 'everyday') return itemDialog(null, { tier: 'buffer', frequency: 'weekly', name: 'Everyday spending' });
+  });
+}
+
 /** Accounts: what every column's balance starts from. */
 function accountsDialog() {
   const p = state.plan;
@@ -1218,6 +1263,8 @@ document.addEventListener('click', e => {
     }
     case 'addAccount': return accountDialog(null);
     case 'accounts': return accountsDialog();
+    case 'checks': return checksDialog();
+    case 'withProposedOff': state.withProposed = false; render(); return;
     case 'editAccount': return accountDialog(state.plan.accounts.find(a => a.id === t.dataset.account));
     case 'addEvent': return eventDialog(null);
     case 'review': return reviewDialog();

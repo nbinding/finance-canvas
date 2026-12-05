@@ -345,6 +345,17 @@ button.fc-chip:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
 .fc-chip[data-state="due"] { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
 .fc-chip.is-dragging { opacity: .35; }
 
+/* Check the numbers */
+.fc-checkline { display: flex; align-items: center; gap: 10px; width: calc(100% - 28px); margin: 0 14px 12px; padding: 8px 12px; border: 0; border-radius: var(--nb-radius-md); background: none; box-shadow: inset 0 0 0 1px var(--nb-line); color: var(--nb-muted); font-size: var(--nb-text-sm); text-align: start; }
+.fc-checkline[data-issues] { color: var(--nb-ink); box-shadow: none; outline: 2px dotted var(--nb-ink); outline-offset: -2px; }
+.fc-checkline:hover { background: var(--nb-panel); }
+.fc-check { display: flex; flex-direction: column; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--nb-line); }
+.fc-check h3 { font-size: var(--nb-text-lg); font-weight: 600; }
+.fc-check p { line-height: 1.55; }
+/* Payments without a date (spread evenly) and suggestions (when counted for a preview) are shown by shape. */
+.fc-chip[data-spread="true"] .fc-chip__name { text-decoration: underline dotted var(--nb-muted); text-underline-offset: 3px; }
+.fc-chip[data-proposed="true"] { background: none; outline: 1.5px dotted var(--nb-ink); outline-offset: -1.5px; }
+
 /* Phone: the week agenda */
 .fc-agenda { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; }
 .fc-week { border-radius: var(--nb-radius-md); background: var(--fc-card); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }

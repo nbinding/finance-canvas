@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addDays, addMonths, occurrences, amountIn, monthly, runway, describeRunway, stability, periods, project, liquid, payCycle, answers, dailyBalances } from '../src/engine.js';
+import { balanceToday, checks, addDays, addMonths, occurrences, amountIn, monthly, runway, describeRunway, stability, periods, project, liquid, payCycle, answers, dailyBalances } from '../src/engine.js';
 
 const item = o => ({ id: 'x', name: 'x', amount: 100, frequency: 'monthly', tier: 'must', status: 'confirmed', ...o });
 const plan = o => ({ settings: { inflation: 0 }, accounts: [], items: [], events: [], ...o });
@@ -173,4 +173,34 @@ test('daily balances land payments on their day and match the period totals', ()
   // The week ending 13 Dec ends at £1,600, but the lowest point was £100 on the 9th
   assert.equal(answers(p, '2026-12-05').lowest.balance, 100);
   assert.equal(dailyBalances(p, periods('five', '2026-12-05')), null, 'long periods have no daily line');
+});
+
+test('balances entered days ago are rolled forward to today', () => {
+  const p = plan({
+    accounts: [{ type: 'current', balance: 1000, status: 'confirmed', asOf: '2026-12-01' }],
+    items: [item({ id: 'rent', amount: 900, nextDate: '2026-12-03' }), item({ id: 'gym', amount: 40, tier: 'cancel', nextDate: '2026-12-05' }), item({ id: 'pay', amount: 1500, tier: 'income', nextDate: '2026-12-20' })],
+  });
+  const bt = balanceToday(p, '2026-12-05');
+  assert.equal(bt.amount, 100, 'rent on the 3rd has gone; gym is due today, so it is in the first week instead');
+  assert.deepEqual(bt.moves.map(m => m.name), ['x']);
+  assert.equal(project(p, 'now', '2026-12-05')[0].opening, 100);
+  const paid = { ...p, overrides: { rent: { '2026-12-03': { status: 'paid' } } } };
+  assert.equal(balanceToday(paid, '2026-12-05').amount, 1000, 'marked paid means the balance already includes it');
+  assert.equal(balanceToday(p, '2026-12-01').amount, 1000, 'nothing to roll on the day it was entered');
+});
+
+test('checks find what could make the weeks wrong', () => {
+  const p = plan({
+    accounts: [{ type: 'current', balance: 1000, status: 'confirmed', asOf: '2026-11-28' }],
+    items: [item({ id: 'ct', name: 'Council tax', amount: 150 }), item({ id: 's', name: 'Suggested', amount: 20, status: 'proposed', nextDate: '2026-12-10' }), item({ id: 'o', name: 'Deposit', frequency: 'once', amount: 500 })],
+  });
+  const ids = checks(p, '2026-12-05').map(c => c.id);
+  assert.deepEqual(ids, ['stale', 'proposed', 'undated', 'once', 'everyday']);
+  assert.equal(checks(p, '2026-12-05').find(c => c.id === 'proposed').monthlyOut, 20);
+});
+
+test('suggestions can be previewed as if confirmed', () => {
+  const p = plan({ accounts: [{ type: 'current', balance: 500, status: 'confirmed' }], items: [item({ id: 'a', amount: 100, nextDate: '2026-12-08', status: 'proposed' })] });
+  assert.equal(project(p, 'now', '2026-12-05')[1].balance, 500);
+  assert.equal(project(p, 'now', '2026-12-05', { includeProposed: true })[1].balance, 400);
 });
