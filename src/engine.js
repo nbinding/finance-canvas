@@ -81,14 +81,25 @@ export function amountIn(item, start, end) {
 
 // ---------- accounts and runway ----------
 /** Money available now: current, savings and cash count; a credit card balance owed is taken off. Loans are paid through items. */
+/**
+ * Money available now: current accounts, savings and cash (an overdrawn account counts as negative).
+ * What's owed on cards and loans is NOT taken off, because the repayments are already planned as payments (Must pay);
+ * taking off the whole debt as well would count it twice. A card can opt in with `countOwed` (e.g. a statement
+ * balance that's due before any planned repayment).
+ */
 export function liquid(plan, { includeProposed = false } = {}) {
   let total = 0;
   for (const a of plan.accounts || []) {
     if (!counts(a, { includeProposed })) continue;
-    if (a.type === 'credit') total -= a.balance;
-    else if (a.type !== 'loan' && a.liquid !== false) total += a.balance;
+    if (a.type === 'credit' || a.type === 'loan') { if (a.countOwed) total -= a.balance; }
+    else if (a.liquid !== false) total += a.balance;
   }
   return round(total);
+}
+
+/** What's owed on cards and loans (shown alongside, not taken off the money available). */
+export function owed(plan) {
+  return round((plan.accounts || []).filter(a => counts(a) && (a.type === 'credit' || a.type === 'loan')).reduce((s, a) => s + a.balance, 0));
 }
 
 export function monthlyTotals(plan, { includeProposed = false } = {}) {

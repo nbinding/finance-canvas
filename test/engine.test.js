@@ -40,16 +40,19 @@ test('monthly converts frequencies', () => {
   assert.equal(monthly(item({ frequency: 'once' })), 0);
 });
 
-test('liquid counts cash and savings, takes off credit card balances, ignores loans', () => {
+test('liquid counts cash and savings (overdrawn is negative) and leaves debts to their repayments', () => {
   const p = plan({ accounts: [
     { type: 'current', balance: 1200, status: 'confirmed' },
     { type: 'savings', balance: 800, status: 'confirmed' },
-    { type: 'credit', balance: 300, status: 'confirmed' },
+    { type: 'current', balance: -150, status: 'confirmed' },
+    { type: 'credit', balance: 6900, status: 'confirmed' },
     { type: 'loan', balance: 5000, status: 'confirmed' },
     { type: 'current', balance: 999, status: 'proposed' },
   ] });
-  assert.equal(liquid(p), 1700);
-  assert.equal(liquid(p, { includeProposed: true }), 2699);
+  assert.equal(liquid(p), 1850, 'card and loan debts are not taken off: their repayments are planned');
+  assert.equal(liquid(p, { includeProposed: true }), 2849);
+  p.accounts[3] = { ...p.accounts[3], balance: 300, countOwed: true };
+  assert.equal(liquid(p), 1550, 'a card can opt in to being taken off');
 });
 
 test('runway = money available / monthly shortfall on essentials', () => {

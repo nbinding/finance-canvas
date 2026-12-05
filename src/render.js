@@ -1,7 +1,7 @@
 // HTML for frames and cards. Every value that came from a person, a file or an assistant goes through esc().
 
 import { esc, money } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, monthly, project, runway, describeRunway, stability, counts, answers, payCycle } from './engine.js';
+import { FREQUENCIES, HORIZONS, monthly, project, runway, describeRunway, stability, counts, answers, payCycle, liquid, owed } from './engine.js';
 import { TIERS, tierById, ACCOUNT_TYPES, SOURCES } from './model.js';
 import { BOARD_COL_W, BOARD_GUTTER_W } from './layout.js';
 
@@ -143,6 +143,7 @@ function runwayFrame(frame, plan, pos) {
     <div class="nb-sum"><span><span class="nb-sum__label">Essentials each month</span><span class="nb-sum__working">Must pay + Important + Budgets</span></span><span class="nb-sum__total">${esc(money(Math.round(r.essentials)))}</span></div>
     <div class="nb-sum"><span><span class="nb-sum__label">Money in each month</span></span><span class="nb-sum__total">${esc(money(Math.round(r.income)))}</span></div>
     <div class="nb-sum"><span><span class="nb-sum__label">${r.shortfall > 0 ? 'Gap each month' : 'Left over each month'}</span><span class="nb-sum__working">Essentials minus money in</span></span><span class="nb-sum__total">${esc(money(Math.abs(Math.round(r.shortfall))))}</span></div>
+    ${owed(plan) ? `<div class="nb-sum"><span><span class="nb-sum__label">Owed on cards and loans</span><span class="nb-sum__working">Not taken off: the repayments are planned in Must pay</span></span><span class="nb-sum__total">${esc(money(Math.round(owed(plan))))}</span></div>` : ''}
     <h3 class="fc-subhead">Accounts</h3>
     <ul class="fc-accounts" role="list">
       ${accounts.map(a => `<li><button class="fc-account" data-act="editAccount" data-account="${esc(a.id)}" data-status="${esc(a.status)}">
@@ -231,6 +232,16 @@ function answerStrip(plan, frame, ctx, cycle) {
     </div>${preview}`;
 }
 
+/** The board's corner: what's in the accounts today, which every column's balance starts from. */
+function accountsCorner(plan) {
+  const confirmed = plan.accounts.filter(a => a.status === 'confirmed'), waiting = plan.accounts.filter(a => a.status === 'proposed').length;
+  if (!confirmed.length) return `<button class="fc-corner" data-act="accounts"><small>Your accounts</small><strong>Add them</strong><small>${waiting ? `${waiting} waiting to confirm` : 'so the weeks start from real money'}</small></button>`;
+  const cash = liquid(plan), debt = owed(plan);
+  return `<button class="fc-corner" data-act="accounts" aria-label="In your accounts today: ${esc(money(Math.round(cash)))}. Open your accounts.">
+    <small>In your accounts</small><strong>${cash < 0 ? '−' : ''}${abs(cash)}</strong>
+    <small>${confirmed.length} ${confirmed.length === 1 ? 'account' : 'accounts'}${debt ? ` · ${abs(debt)} owed` : ''}${waiting ? ` · ${waiting} to confirm` : ''}</small></button>`;
+}
+
 /** A horizon board: tier rows × period columns, with the Answer strip and Balance line on the Weeks. */
 function boardFrame(frame, plan, pos, ctx) {
   const { cls, mobilePeriod = 0, from, expanded, whatIf } = ctx;
@@ -258,6 +269,9 @@ function boardFrame(frame, plan, pos, ctx) {
     ? `<span class="nb-status nb-status--now nb-status--sm" aria-hidden="true"></span>${abs(p.balance)} short` : `${esc(money(Math.round(p.balance)))} left`}</span>`;
   const netBtn = (p, i) => `<button class="fc-board__net" data-act="breakdown" data-col="${i}" aria-label="Everything in ${esc(p.label)}">${p.net >= 0 ? '+' : '−'}${abs(p.net)}</button>`;
 
+  const sum = (p, i) => !hasAccounts ? netBtn(p, i) : `<button class="fc-board__sum" data-act="breakdown" data-col="${i}" aria-label="${esc(p.label)}: start ${esc(money(Math.round(p.opening)))}, in ${esc(money(Math.round(p.in)))}, out ${esc(money(Math.round(p.out)))}">
+      <span><small>${i === 0 ? 'Now' : 'Start'}</small>${p.opening < 0 ? '−' : ''}${abs(p.opening)}</span>
+      ${p.in ? `<span><small>In</small>+${abs(p.in)}</span>` : ''}${p.out ? `<span><small>Out</small>−${abs(p.out)}</span>` : ''}</button>`;
   // ---- phone: a week agenda, one card per period ----
   if (cls === 'mobile') {
     const cards = rows.map((p, i) => {
@@ -269,7 +283,7 @@ function boardFrame(frame, plan, pos, ctx) {
       }).join('');
       const evs = p.events.map(e => `<span class="fc-chip fc-chip--event"><span class="fc-chip__name">${esc(e.name)}</span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</b></span>`).join('');
       return `<article class="fc-week" id="w-${esc(frame.id)}-${i}" aria-labelledby="wl-${esc(frame.id)}-${i}" ${i === 0 ? 'data-current="true"' : ''}>
-        <header class="fc-week__head"><span><span class="fc-week__label" id="wl-${esc(frame.id)}-${i}">${esc(p.label)}</span>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</span>${netBtn(p, i)}${balanceText(p)}</header>
+        <header class="fc-week__head"><span><span class="fc-week__label" id="wl-${esc(frame.id)}-${i}">${esc(p.label)}</span>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</span>${sum(p, i)}${balanceText(p)}</header>
         ${body || '<p class="fc-small">Nothing in or out.</p>'}
         ${evs ? `<div class="fc-week__row"><span class="fc-week__tier">Coming up</span><div class="fc-week__chips">${evs}</div></div>` : ''}
         ${expanded?.has(i) && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" aria-expanded="true">Show less</button>` : ''}
@@ -282,7 +296,7 @@ function boardFrame(frame, plan, pos, ctx) {
   const colClass = i => (expanded?.has(i) && !frame.showAll ? ' is-expanded' : '');
   const head = (p, i) => `<div class="fc-board__head${colClass(i)}${i === 0 ? ' is-current' : ''}" role="columnheader">
       <span class="fc-board__label">${esc(p.label)}</span>${p.sub ? `<span class="fc-board__sub">${esc(p.sub)}</span>` : ''}
-      ${netBtn(p, i)}${balanceText(p)}
+      ${sum(p, i)}${balanceText(p)}
       ${expanded?.has(i) && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" aria-expanded="true">Show less</button>` : ''}
     </div>`;
   const cell = (p, i, tier, r) => {
@@ -293,7 +307,7 @@ function boardFrame(frame, plan, pos, ctx) {
   const eventCell = (p, i) => `<div class="fc-board__cell${colClass(i)}" role="cell" data-r="${TIER_ROWS.length}" data-c="${i}" tabindex="-1">${p.events.map(e => `<span class="fc-chip fc-chip--event"><span class="fc-chip__name">${esc(e.name)}</span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</b></span>`).join('') || '<span class="fc-board__none">—</span>'}</div>`;
   const grid = `${strip}
     <div class="fc-board__scroll"><div class="fc-board" role="table" aria-label="${esc(frameTitle(frame))}" style="grid-template-columns:${BOARD_GUTTER_W}px repeat(${rows.length}, minmax(${BOARD_COL_W}px, 1fr))">
-      <div class="fc-board__corner" role="columnheader"><span class="nb-sr-only">Row</span></div>${rows.map(head).join('')}
+      <div class="fc-board__corner" role="columnheader">${accountsCorner(plan)}</div>${rows.map(head).join('')}
       ${hasAccounts ? `<div class="fc-board__gutter fc-board__gutter--balance" role="rowheader"><span>Balance</span></div><div class="fc-board__balance" role="cell">${balanceLine(rows, { id: frame.id })}</div>` : ''}
       ${TIER_ROWS.map((tid, r) => `<div class="fc-board__gutter" role="rowheader"><button data-act="drawer" data-tier="${tid}" aria-label="All of ${esc(tierById(tid).label)}">${esc(tierById(tid).label)}</button></div>${rows.map((p, i) => cell(p, i, tid, r)).join('')}`).join('')}
       <div class="fc-board__gutter" role="rowheader"><span>Coming up</span></div>${rows.map(eventCell).join('')}

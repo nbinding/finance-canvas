@@ -1,7 +1,7 @@
 // Finance Canvas: the app. State, saving on this device, rendering, menus, dialogs, import and export.
 
 import { overlay, toast, copy, onHold, esc, money, amountWords, mark } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween } from './engine.js';
+import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed } from './engine.js';
 import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
 import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy } from './layout.js';
 import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
@@ -591,8 +591,10 @@ function accountDialog(acc) {
       ${a.status === 'proposed' ? `<div class="nb-note"><span class="nb-status nb-status--later nb-status--sm" aria-hidden="true">?</span><p><strong>Suggested.</strong> Check the balance, then confirm.</p></div>` : ''}
       ${field('Name', `<input class="nb-input" name="name" value="${esc(a.name)}" placeholder="e.g. Everyday account" autocomplete="off" data-nb-autofocus>`)}
       ${field('Type', `<select class="nb-select" name="type">${Object.entries(ACCOUNT_TYPES).map(([k, l]) => `<option value="${k}" ${k === a.type ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
-      ${moneyField('balance', a.balance || '', 'Balance <small>(for cards and loans, what you owe)</small>')}
-      <label class="nb-choice"><input type="checkbox" name="liquid" ${a.liquid ? 'checked' : ''}><span class="nb-choice__text"><strong>Count this as money available</strong><small>Untick for savings you can’t reach, like a fixed-term bond.</small></span></label>
+      ${moneyField('balance', a.balance ? Math.abs(a.balance) : '', 'Balance <small>(for cards and loans, what you owe)</small>')}
+      <label class="nb-choice" data-for="cash"><input type="checkbox" name="overdrawn" ${a.balance < 0 ? 'checked' : ''}><span class="nb-choice__text"><strong>This account is overdrawn</strong><small>The balance is below zero.</small></span></label>
+      <label class="nb-choice" data-for="cash"><input type="checkbox" name="liquid" ${a.liquid ? 'checked' : ''}><span class="nb-choice__text"><strong>Count this as money available</strong><small>Untick for savings you can’t reach, like a fixed-term bond.</small></span></label>
+      <label class="nb-choice" data-for="debt"><input type="checkbox" name="countOwed" ${a.countOwed ? 'checked' : ''}><span class="nb-choice__text"><strong>Take this off my money now</strong><small>Leave unticked if its repayment is already in Must pay, so it isn’t counted twice.</small></span></label>
       <div class="nb-privacy">${ICONS.lock}<p>Only stored in this browser. Finance Canvas never connects to your bank and can’t move money.</p></div>
       <div class="nb-dialog__actions">
         <button type="submit" class="nb-button">${a.status === 'proposed' ? 'Confirm' : isNew ? 'Add' : 'Save'}</button>
@@ -601,11 +603,15 @@ function accountDialog(acc) {
     </form>`);
   const form = $('#accform');
   wireWords(form);
+  const showFor = () => { const debt = ['credit', 'loan'].includes(form.type.value); form.querySelectorAll('[data-for]').forEach(el => { el.hidden = el.dataset.for !== (debt ? 'debt' : 'cash'); }); };
+  form.type.addEventListener('change', showFor); showFor();
   form.addEventListener('click', e => { if (e.target.closest('[data-do="delete"]')) { close(); commit(p => { p.accounts = p.accounts.filter(x => x.id !== a.id); }, 'Removed. ⌘Z to undo.'); } });
   form.addEventListener('submit', e => {
     e.preventDefault();
     const fd = new FormData(form);
-    const next = cleanAccount({ ...a, name: fd.get('name'), type: fd.get('type'), balance: fd.get('balance'), liquid: !!fd.get('liquid'), status: 'confirmed', asOf: today() });
+    const amount = Math.abs(Number(String(fd.get('balance') || '0').replace(/[£,\s−-]/g, '')) || 0);
+    const debt = ['credit', 'loan'].includes(fd.get('type'));
+    const next = cleanAccount({ ...a, name: fd.get('name'), type: fd.get('type'), balance: !debt && fd.get('overdrawn') ? -amount : amount, liquid: !!fd.get('liquid'), countOwed: debt && !!fd.get('countOwed'), status: 'confirmed', asOf: today() });
     close();
     commit(p => { const i = p.accounts.findIndex(x => x.id === a.id); if (i >= 0) p.accounts[i] = next; else p.accounts.push(next); }, isNew ? 'Account added' : 'Saved');
   });
@@ -907,6 +913,29 @@ const partRow = (pt = {}) => `<div class="fc-part" ${pt.id ? `data-part="${esc(p
     ${pt.id ? `<button type="button" class="fc-mini" data-do="splitPart" title="Make this its own item, so it can go in a different row">Split out</button>` : ''}
     <button type="button" class="nb-icon-button" data-do="removePart" aria-label="Remove this part">${ICONS.x}</button></div>`;
 
+/** Accounts: what every column's balance starts from. */
+function accountsDialog() {
+  const p = state.plan;
+  const row = a => `<li><button class="fc-account" data-account="${esc(a.id)}" data-status="${esc(a.status)}">
+      ${a.status === 'proposed' ? '<span class="nb-status nb-status--later nb-status--sm" aria-hidden="true">?</span>' : ''}
+      <span class="fc-account__name">${esc(a.name)}<small>${esc(ACCOUNT_TYPES[a.type])}${a.source !== 'manual' ? ' · ' + esc(SOURCES[a.source]) : ''}${a.status === 'proposed' ? ' · Suggested, not counted yet' : ''}${a.liquid === false && !['credit', 'loan'].includes(a.type) ? ' · Not counted as available' : ''}${a.countOwed ? ' · Taken off your money' : ''}</small></span>
+      <span class="fc-account__bal">${['credit', 'loan'].includes(a.type) ? 'owe ' : ''}${esc(money(a.balance))}</span></button></li>`;
+  const cash = p.accounts.filter(a => !['credit', 'loan'].includes(a.type)), debts = p.accounts.filter(a => ['credit', 'loan'].includes(a.type));
+  const close = dialog('Your accounts', `<div class="nb-stack">
+      <p class="nb-small">Every week on your board starts from this money. Card and loan balances are shown but not taken off, because their repayments are already planned as payments.</p>
+      <div class="nb-sum"><span><span class="nb-sum__label">Money available now</span><span class="nb-sum__working">Current accounts, savings and cash${p.accounts.some(a => a.status === 'proposed') ? ', confirmed only' : ''}</span></span><span class="nb-sum__total">${esc(money(Math.round(liquid(p))))}</span></div>
+      ${cash.length ? `<ul class="fc-accounts" role="list">${cash.map(row).join('')}</ul>` : '<p class="fc-empty">No current accounts, savings or cash yet.</p>'}
+      ${debts.length ? `<div class="nb-sum"><span><span class="nb-sum__label">Owed on cards and loans</span></span><span class="nb-sum__total">${esc(money(Math.round(owed(p))))}</span></div><ul class="fc-accounts" role="list">${debts.map(row).join('')}</ul>` : ''}
+      <div class="nb-dialog__actions"><button class="nb-button edit-only" data-do="add">Add an account</button>${p.accounts.some(a => a.status === 'proposed') ? '<button class="nb-button nb-button--secondary" data-do="review">Review suggestions</button>' : ''}</div>
+    </div>`, { wide: true });
+  close.body.addEventListener('click', e => {
+    const id = e.target.closest('[data-account]')?.dataset.account, act = e.target.closest('[data-do]')?.dataset.do;
+    if (id) accountDialog(p.accounts.find(a => a.id === id));
+    if (act === 'add') accountDialog(null);
+    if (act === 'review') reviewDialog();
+  });
+}
+
 // ---------- payments: act where you look ----------
 const fmtLong = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
@@ -1147,6 +1176,7 @@ document.addEventListener('click', e => {
       return itemDialog(null, { tier: t.dataset.tier || fr?.tier || 'must' });
     }
     case 'addAccount': return accountDialog(null);
+    case 'accounts': return accountsDialog();
     case 'editAccount': return accountDialog(state.plan.accounts.find(a => a.id === t.dataset.account));
     case 'addEvent': return eventDialog(null);
     case 'review': return reviewDialog();

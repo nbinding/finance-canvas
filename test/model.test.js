@@ -55,6 +55,12 @@ test('items keep a cleaned list of parts', () => {
   assert.equal(cleanItem({ name: 'x', parts: [] }).parts, undefined);
 });
 
+test('overdrawn accounts stay negative; card debts stay positive', () => {
+  const p = normalisePlan({ format: 'finance-canvas', version: 1, accounts: [{ name: 'Current', type: 'current', balance: '-£250.50' }, { name: 'Card', type: 'credit', balance: -900 }] });
+  assert.equal(p.accounts[0].balance, -250.5);
+  assert.equal(p.accounts[1].balance, 900);
+});
+
 test('sticky notes keep their text', () => {
   const p = normalisePlan({ format: 'finance-canvas', version: 1, frames: [{ id: 's1', kind: 'sticky', body: 'Call the council', order: 0 }] });
   assert.equal(p.frames[0].kind, 'sticky');

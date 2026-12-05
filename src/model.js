@@ -49,6 +49,7 @@ export const uid = () => (globalThis.crypto?.randomUUID?.() || 'id-' + Math.rand
 // ---------- cleaning ----------
 const str = (v, max = 120) => (typeof v === 'string' ? v : v == null ? '' : String(v)).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 const text = (v, max = 2000) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').slice(0, max);
+const signed = v => { const n = Number(String(v ?? '').replace(/[£,\s]/g, '').replace(/^[−–]/, '-')); return Number.isFinite(n) ? Math.max(-1e9, Math.min(1e9, Math.round(n * 100) / 100)) : 0; };
 const num = (v, max = 1e9) => { const n = Math.abs(Number(String(v ?? '').replace(/[£,\s]/g, ''))); return Number.isFinite(n) ? Math.min(max, Math.round(n * 100) / 100) : 0; };
 const date = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z')) ? v : undefined);
 const oneOf = (v, list, fallback) => (list.includes(v) ? v : fallback);
@@ -90,8 +91,10 @@ export function cleanAccount(raw = {}, defaults = {}) {
     ref: raw.ref ? str(raw.ref, 80) : undefined,
     name: str(raw.name) || 'Account',
     type: oneOf(raw.type, Object.keys(ACCOUNT_TYPES), 'current'),
-    balance: num(raw.balance),
+    // Cards and loans: what's owed, as a positive number. Other accounts can be negative (overdrawn).
+    balance: ['credit', 'loan'].includes(raw.type) ? num(raw.balance) : signed(raw.balance),
     liquid: raw.liquid !== false,
+    countOwed: ['credit', 'loan'].includes(raw.type) && raw.countOwed === true ? true : undefined,
     asOf: date(raw.asOf),
     status: oneOf(raw.status, STATUSES, defaults.status || 'confirmed'),
     source: oneOf(raw.source, Object.keys(SOURCES), defaults.source || 'manual'),
