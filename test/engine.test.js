@@ -98,6 +98,9 @@ test('project carries the balance forward and includes events', () => {
   assert.equal(rows[0].balance, 800);
   assert.equal(rows[1].balance, 800 - 200 + 5000);
   assert.equal(rows[0].tiers.must.items[0].amount, 1000);
+  assert.deepEqual(rows[0].tiers.must.items[0].dates, ['2027-01-01']);
+  assert.equal(rows[0].opening, 1000);
+  assert.equal(rows[1].opening, 800);
 });
 
 test('project applies inflation from the second year', () => {

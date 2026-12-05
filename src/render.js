@@ -41,7 +41,7 @@ export function card(item, { horizontal = false } = {}) {
   return `<li class="fc-card${horizontal ? ' fc-card--h' : ''}" data-item="${esc(item.id)}" data-status="${esc(item.status)}" tabindex="0"
     aria-label="${esc(item.name)}, ${esc(money(item.amount))} ${esc(per(item.frequency))}${status ? ', ' + status : ''}">
     <div class="fc-card__top">${STATUS_MARK[item.status] || ''}<span class="fc-card__name">${esc(item.name)}</span><span class="fc-card__amt">${esc(money(item.amount))}</span></div>
-    <div class="fc-card__meta">${esc(meta)}${item.source !== 'manual' ? `<span class="fc-src">${esc(SOURCES[item.source])}</span>` : ''}</div>
+    <div class="fc-card__meta">${esc(meta)}${item.parts?.length ? `<span class="fc-src">${item.parts.length} parts</span>` : ''}${item.source !== 'manual' ? `<span class="fc-src">${esc(SOURCES[item.source])}</span>` : ''}</div>
     ${item.status === 'proposed' ? `${item.reason ? `<p class="fc-card__reason">${esc(item.reason)}</p>` : ''}
       <div class="fc-card__actions edit-only"><button class="fc-mini fc-mini--solid" data-act="confirm">${ICONS.check}Confirm</button><button class="fc-mini" data-act="dismiss">Not right</button></div>` : ''}
     ${item.status === 'cancelled' ? '<p class="fc-card__reason">Cancelled — check the next payment doesn’t go out.</p>' : ''}
@@ -78,21 +78,21 @@ function shell(frame, inner, { total = '', drop = '', pos, extraHead = '' } = {}
   </section>`;
 }
 
-function monthlyTotal(items) {
+function monthlyTotal(items, attrs = '') {
   const sum = items.filter(i => counts(i)).reduce((s, i) => s + monthly(i), 0);
-  return sum ? `${esc(money(Math.round(sum)))}<small> a month</small>` : '';
+  return sum ? `<button class="fc-total-btn" data-act="breakdown" ${attrs} aria-label="What makes up ${esc(money(Math.round(sum)))} a month">${esc(money(Math.round(sum)))}<small> a month</small></button>` : '';
 }
 
 function tierFrame(frame, plan, pos) {
   const t = tierById(frame.tier);
   const items = plan.items.filter(i => i.tier === frame.tier);
   const inner = `<p class="fc-hint">${esc(t.hint)}</p>${listBody(items, frame, 'Nothing here yet.', frame.tier === 'income' ? 'Add money in' : `Add to ${t.label}`, 'addItem')}`;
-  return shell(frame, inner, { total: monthlyTotal(items), drop: 'tier', pos });
+  return shell(frame, inner, { total: monthlyTotal(items, `data-tier="${frame.tier}" data-monthly="1"`), drop: 'tier', pos });
 }
 
 function listFrame(frame, plan, pos) {
   const items = frame.members.map(id => plan.items.find(i => i.id === id)).filter(Boolean);
-  return shell(frame, listBody(items, frame, 'Drag cards here, or add from a card’s options.', '', ''), { total: monthlyTotal(items), drop: 'list', pos });
+  return shell(frame, listBody(items, frame, 'Drag cards here, or add from a card’s options.', '', ''), { total: monthlyTotal(items, `data-list="${esc(frame.id)}" data-monthly="1"`), drop: 'list', pos });
 }
 
 function noteFrame(frame, plan, pos, { mode }) {
@@ -148,39 +148,52 @@ function runwayFrame(frame, plan, pos) {
   return shell(frame, inner, { pos });
 }
 
-function boardFrame(frame, plan, pos, { cls, mobilePeriod = 0, from }) {
+const CHIP_LIMIT = 3;
+const chipFor = i => `<span class="fc-chip" data-item="${esc(i.id)}" ${i.dates?.length ? `title="${esc(i.dates.map(d => fmtDate(d)).join(', '))}"` : ''}>
+    <span>${esc(i.name)}</span>${i.parts ? `<small class="fc-chip__parts" title="Made up of ${i.parts} parts" aria-label="made up of ${i.parts} parts">${i.parts}</small>` : ''}<b>${esc(money(Math.round(i.amount)))}</b></span>`;
+
+/**
+ * A horizon board: tier rows × period columns. Cells show up to three items; "+N more" opens the whole column
+ * (every row in that period), and the frame grows to fit. Every total is a button that opens what it's made of.
+ */
+function boardFrame(frame, plan, pos, { cls, mobilePeriod = 0, from, expanded }) {
   const rows = project(plan, frame.horizon, from);
   const detailed = frame.horizon === 'now' || frame.horizon === 'year';
   // Without any accounts the running balance starts at zero, so "short" would just be alarming noise.
   const hasAccounts = plan.accounts.some(a => a.status === 'confirmed');
   const single = cls === 'mobile';
   const idx = Math.min(rows.length - 1, Math.max(0, mobilePeriod));
-  const cols = single ? [rows[idx]] : rows;
+  const cols = single ? [{ p: rows[idx], i: idx }] : rows.map((p, i) => ({ p, i }));
+  const open = i => frame.showAll || single || expanded?.has(i);
   const tierOrder = ['income', 'must', 'important', 'nice', 'cancel', 'buffer'];
   const seg = `<div class="nb-segmented fc-seg" role="radiogroup" aria-label="Horizon">${Object.entries(HORIZONS).map(([k, h]) =>
     `<button role="radio" aria-checked="${k === frame.horizon}" data-act="horizon" data-horizon="${k}">${esc(h.label)}</button>`).join('')}</div>`;
-  const head = p => `<div class="fc-board__head" role="columnheader">
+  const colClass = i => (open(i) && !single && !frame.showAll ? ' is-expanded' : '');
+  const head = ({ p, i }) => `<div class="fc-board__head${colClass(i)}" role="columnheader">
       <span class="fc-board__label">${esc(p.label)}</span>${p.sub ? `<span class="fc-board__sub">${esc(p.sub)}</span>` : ''}
-      <span class="fc-board__net">${p.net >= 0 ? '+' : '−'}${esc(money(Math.abs(Math.round(p.net))).replace('−', ''))}</span>
+      <button class="fc-board__net" data-act="breakdown" data-col="${i}" aria-label="What makes up ${esc(p.label)}">${p.net >= 0 ? '+' : '−'}${esc(money(Math.abs(Math.round(p.net))).replace('−', ''))}</button>
       ${!hasAccounts ? '' : `<span class="fc-board__bal" ${p.balance < 0 ? 'data-short="true"' : ''}>${p.balance < 0
         ? `<span class="nb-status nb-status--now nb-status--sm" aria-hidden="true"></span>${esc(money(Math.abs(Math.round(p.balance))).replace('−', ''))} short`
         : `${esc(money(Math.round(p.balance)))} left`}</span>`}
+      ${expanded?.has(i) && !single && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" aria-expanded="true">Show less</button>` : ''}
     </div>`;
-  const cell = (p, tier) => {
+  const cell = ({ p, i }, tier) => {
     const t = p.tiers[tier];
-    if (!t) return '<div class="fc-board__cell" role="cell"><span class="fc-board__none">—</span></div>';
-    const chips = detailed ? t.items.slice(0, 3).map(i => `<span class="fc-chip" data-item="${esc(i.id)}"><span>${esc(i.name)}</span><b>${esc(money(Math.round(i.amount)))}</b></span>`).join('') : '';
-    const more = detailed && t.items.length > 3 ? `<span class="fc-board__more">+${t.items.length - 3} more</span>` : '';
-    return `<div class="fc-board__cell" role="cell">${chips}${more}<span class="fc-board__total">${esc(money(Math.round(t.total)))}</span></div>`;
+    if (!t) return `<div class="fc-board__cell${colClass(i)}" role="cell"><span class="fc-board__none">—</span></div>`;
+    const shown = !detailed ? [] : open(i) ? t.items : t.items.slice(0, CHIP_LIMIT);
+    const hidden = detailed ? t.items.length - shown.length : 0;
+    return `<div class="fc-board__cell${colClass(i)}" role="cell">${shown.map(chipFor).join('')}
+      ${hidden ? `<button class="fc-board__more" data-act="expandCol" data-col="${i}" aria-expanded="false" aria-label="Show ${hidden} more in ${esc(p.label)}">+${hidden} more</button>` : ''}
+      <button class="fc-board__total" data-act="breakdown" data-col="${i}" data-tier="${tier}" aria-label="What makes up ${esc(money(Math.round(t.total)))} of ${esc(tierById(tier).label)} in ${esc(p.label)}">${esc(money(Math.round(t.total)))}</button></div>`;
   };
-  const eventCell = p => `<div class="fc-board__cell" role="cell">${p.events.map(e => `<span class="fc-chip fc-chip--event"><span>${esc(e.name)}</span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</b></span>`).join('') || '<span class="fc-board__none">—</span>'}</div>`;
+  const eventCell = ({ p, i }) => `<div class="fc-board__cell${colClass(i)}" role="cell">${p.events.map(e => `<span class="fc-chip fc-chip--event"><span>${esc(e.name)}</span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</b></span>`).join('') || '<span class="fc-board__none">—</span>'}</div>`;
   const grid = `
     ${single ? `<div class="fc-board__pager"><button class="nb-icon-button" data-act="period" data-step="-1" aria-label="Previous period" ${idx === 0 ? 'disabled' : ''}>${ICONS.left}</button>
       <span>${idx + 1} of ${rows.length}</span><button class="nb-icon-button" data-act="period" data-step="1" aria-label="Next period" ${idx === rows.length - 1 ? 'disabled' : ''}>${ICONS.right}</button></div>` : ''}
     <div class="fc-board__scroll"><div class="fc-board" role="table" aria-label="${esc(frameTitle(frame))}" style="grid-template-columns:${single ? '112px 1fr' : `${BOARD_GUTTER_W}px repeat(${cols.length}, ${BOARD_COL_W}px)`}">
       <div class="fc-board__corner" role="columnheader"><span class="nb-sr-only">Tier</span></div>${cols.map(head).join('')}
-      ${tierOrder.map(tid => `<div class="fc-board__gutter" role="rowheader">${esc(tierById(tid).label)}</div>${cols.map(p => cell(p, tid)).join('')}`).join('')}
-      <div class="fc-board__gutter" role="rowheader">Coming up</div>${cols.map(eventCell).join('')}
+      ${tierOrder.map(tid => `<div class="fc-board__gutter" role="rowheader"><button data-act="breakdown" data-tier="${tid}" aria-label="What makes up ${esc(tierById(tid).label)}">${esc(tierById(tid).label)}</button></div>${cols.map(c => cell(c, tid)).join('')}`).join('')}
+      <div class="fc-board__gutter" role="rowheader"><span>Coming up</span></div>${cols.map(eventCell).join('')}
     </div></div>
     ${!rows.some(r => r.in || r.out) ? '<p class="fc-hint">Confirmed items and events will appear here, spread across time.</p>' : ''}`;
   return shell(frame, grid, { pos, extraHead: seg });
@@ -193,7 +206,7 @@ export function frame(frameObj, plan, pos, ctx) {
     case 'note': return noteFrame(frameObj, plan, pos, ctx);
     case 'events': return eventsFrame(frameObj, plan, pos);
     case 'runway': return runwayFrame(frameObj, plan, pos);
-    case 'board': return boardFrame(frameObj, plan, pos, { ...ctx, mobilePeriod: ctx.periods?.[frameObj.id] || 0 });
+    case 'board': return boardFrame(frameObj, plan, pos, { ...ctx, mobilePeriod: ctx.periods?.[frameObj.id] || 0, expanded: ctx.expanded?.[frameObj.id] });
     default: return '';
   }
 }

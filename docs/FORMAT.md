@@ -27,7 +27,7 @@ This is what an AI assistant (or any other tool) sends. Everything in it arrives
 | account `type` | `current`, `savings`, `cash`, `credit`, `loan`. For `credit` and `loan`, `balance` is the amount owed. |
 | event `direction` | `in`, `out` |
 | dates | `YYYY-MM-DD` |
-| items: optional fields | `startDate`, `endDate`, `notes` |
+| items: optional fields | `startDate`, `endDate`, `notes`, `parts` (what one payment is made of: `[{ "name": "iCloud+", "amount": 2.99 }]`, up to 50) |
 | `lists[].items` | Each entry is an item's `ref` or `name`. |
 
 **How duplicates are handled:**

@@ -187,15 +187,17 @@ export function project(plan, horizon, from = today()) {
       if (amt <= 0) continue;
       (tiers[item.tier] ||= { total: 0, items: [] });
       tiers[item.tier].total += amt;
-      tiers[item.tier].items.push({ id: item.id, name: item.name, amount: round(amt) });
+      const dates = daysBetween(p.start, p.end) <= 92 ? occurrences(item, p.start, p.end) : null;
+      tiers[item.tier].items.push({ id: item.id, name: item.name, amount: round(amt), dates: dates || [], parts: item.parts?.length || 0 });
       if (isOut(item)) moneyOut += amt; else moneyIn += amt;
     }
     const evs = events.filter(e => e.date >= p.start && e.date < p.end);
     for (const e of evs) { if (e.direction === 'in') moneyIn += e.amount; else moneyOut += e.amount; }
     for (const t of Object.values(tiers)) { t.total = round(t.total); t.items.sort((a, b) => b.amount - a.amount); }
     const net = round(moneyIn - moneyOut);
+    const opening = balance;
     balance = round(balance + net);
-    return { ...p, tiers, events: evs.map(e => ({ id: e.id, name: e.name, amount: e.amount, direction: e.direction, date: e.date })), in: round(moneyIn), out: round(moneyOut), net, balance };
+    return { ...p, opening, tiers, events: evs.map(e => ({ id: e.id, name: e.name, amount: e.amount, direction: e.direction, date: e.date })), in: round(moneyIn), out: round(moneyOut), net, balance };
   });
 }
 

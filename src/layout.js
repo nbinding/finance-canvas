@@ -158,9 +158,10 @@ export function pushDown(layout, frames, id) {
   const eff = k => (collapsed.has(k) ? { ...out[k], h: HEADER_H } : out[k]);
   const queue = [id];
   for (let guard = 0; queue.length && guard < 5000; guard++) {
-    const a = queue.shift(), ra = eff(a);
+    // Reach one gap further down, so pushed frames keep the usual spacing rather than just not touching.
+    const a = queue.shift(), ra = eff(a), reach = { ...ra, h: ra.h + GAP };
     for (const b of Object.keys(out)) {
-      if (b === a || b === id || !overlaps(ra, eff(b))) continue;
+      if (b === a || b === id || !overlaps(reach, eff(b))) continue;
       out[b].y = Math.ceil((ra.y + ra.h + GAP) / GRID) * GRID;
       queue.push(b);
     }

@@ -26,6 +26,10 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
   - **Ultrawide** opens in *Panorama*. **Desktop** fits its width on open.
   - **Tablet** and **phone** flow the frames in reading order.
   - Moving frames on one device class never disturbs another. Use *View → Layout for…* to preview the tablet or phone layout on a big screen.
+- **Nothing is hidden, and every number can be opened.**
+  - On a horizon board, "+N more" opens that whole week or month, and the board grows to fit while the frames below move down. "Show every item" in the board's menu opens every week at once.
+  - Every total (cells, week totals, row headers, "£1,557 a month") opens a breakdown of what it's made of, down to each payment's due date.
+  - A payment can list its **parts**, for example an Apple bill = iCloud+ + Apple Music + Headspace. Parts appear in every breakdown, with any amount not accounted for.
 - **Frames never overlap.** Resizing or dropping a frame pushes whatever it lands on down the canvas, live as you drag. **Tidy up** (bottom left, or in *View*) lines frames up again in the rows you've made, and sets the reading order that tablet and phone follow.
 - **Templates** (*View → Start again from a layout*): Emergency, Full picture, Panorama.
 - **Appearance** (*View → Appearance…*): System, Light or Dark, plus nine accent colours or your own. All the other colours are worked out from the accent, and contrast is checked automatically: text at least 4.5:1, shapes 3:1. This setting is saved on the device, not in the plan file.
@@ -57,6 +61,7 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
 | `ds/` | A copy of the [nbinding design system](https://nbinding.github.io/nbinding-design-system/) (Stead look) |
 | `samples/` | Example plans: Sam (separating), Alex (bereaved), Jo (new single parent) |
 | `docs/FORMAT.md` | The plan and suggestion JSON formats |
+| `docs/UX-PLAN.md` | UX change plan: rebuilding the product around the 13-week view |
 
 ## Hosting on GitHub Pages
 

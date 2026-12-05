@@ -45,3 +45,12 @@ test('proposals arrive as proposed, dedupe by ref, and never overwrite confirmed
   assert.equal(b.plan.items.find(i => i.ref === 'r1').amount, 12.99);
   assert.equal(plan.items.length, 1, 'original plan is untouched');
 });
+
+test('items keep a cleaned list of parts', () => {
+  const i = cleanItem({ name: 'Apple', amount: 21.97, parts: [{ name: 'iCloud+', amount: '2.99' }, { name: '<script>', amount: -10.99 }, 'junk'] });
+  assert.equal(i.parts.length, 3);
+  assert.equal(i.parts[0].amount, 2.99);
+  assert.equal(i.parts[1].amount, 10.99);
+  assert.equal(i.parts[2].name, 'Part');
+  assert.equal(cleanItem({ name: 'x', parts: [] }).parts, undefined);
+});

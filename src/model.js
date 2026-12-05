@@ -75,8 +75,14 @@ export function cleanItem(raw = {}, defaults = {}) {
     reason: raw.reason ? str(raw.reason, 300) : undefined,
     confidence: raw.confidence != null ? Math.max(0, Math.min(1, Number(raw.confidence) || 0)) : undefined,
     notes: raw.notes ? text(raw.notes) : undefined,
+    // What one payment is made of, e.g. an Apple bill = iCloud + Apple Music + an app subscription.
+    parts: Array.isArray(raw.parts) && raw.parts.length
+      ? raw.parts.slice(0, 50).map(pt => ({ id: id(pt?.id), name: str(pt?.name) || 'Part', amount: num(pt?.amount) }))
+      : undefined,
   };
 }
+
+export const partsTotal = item => Math.round((item.parts || []).reduce((s, p) => s + p.amount, 0) * 100) / 100;
 
 export function cleanAccount(raw = {}, defaults = {}) {
   return {
@@ -110,7 +116,7 @@ export function cleanFrame(raw = {}, order = 0) {
   const kind = oneOf(raw.kind, FRAME_KINDS, 'list');
   const frame = { id: id(raw.id), kind, title: str(raw.title, 80), order: Number.isFinite(raw.order) ? raw.order : order, collapsed: !!raw.collapsed };
   if (kind === 'tier') frame.tier = oneOf(raw.tier, TIER_IDS, 'must');
-  if (kind === 'board') frame.horizon = oneOf(raw.horizon, Object.keys(HORIZONS), 'now');
+  if (kind === 'board') { frame.horizon = oneOf(raw.horizon, Object.keys(HORIZONS), 'now'); frame.showAll = !!raw.showAll; }
   if (kind === 'tier' || kind === 'list' || kind === 'events') frame.orientation = raw.orientation === 'horizontal' ? 'horizontal' : raw.orientation === 'vertical' ? 'vertical' : (kind === 'events' ? 'horizontal' : 'vertical');
   if (kind === 'list') frame.members = Array.isArray(raw.members) ? raw.members.filter(m => typeof m === 'string').slice(0, 500) : [];
   if (kind === 'note') frame.body = text(raw.body, 5000);

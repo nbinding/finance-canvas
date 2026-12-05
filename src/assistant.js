@@ -39,6 +39,7 @@ Rules:
 - "frequency" is one of: weekly, fortnightly, four-weekly, monthly, quarterly, annual, once.
 - Amounts are positive numbers in pounds. Dates are YYYY-MM-DD. "nextDate" is the next expected payment date.
 - Give every item a short, plain "ref" and a one-line "reason" saying what you saw.
+- If one payment covers several things (an Apple, Google, Amazon or PayPal charge, say) and you can tell what's in it, add "parts": [{ "name": "iCloud+", "amount": 2.99 }, ...]. If you can't tell, leave "parts" out.
 - Don't include individual transactions, account numbers, sort codes or card numbers.
 - Only include "events" for dated one-off changes you can actually see or that I've told you about.
 

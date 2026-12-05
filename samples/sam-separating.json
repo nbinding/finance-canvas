@@ -141,7 +141,19 @@
       "tier": "buffer",
       "status": "confirmed",
       "source": "sample",
-      "nextDate": "2026-12-07"
+      "nextDate": "2026-12-07",
+      "parts": [
+        {
+          "id": "p-4",
+          "name": "Supermarket",
+          "amount": 70
+        },
+        {
+          "id": "p-5",
+          "name": "Corner shop top-ups",
+          "amount": 15
+        }
+      ]
     },
     {
       "id": "i-11",
@@ -181,6 +193,34 @@
       "status": "confirmed",
       "source": "sample",
       "nextDate": "2026-12-14"
+    },
+    {
+      "id": "i-apple",
+      "name": "Apple (App Store & iCloud)",
+      "amount": 21.97,
+      "frequency": "monthly",
+      "tier": "nice",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-19",
+      "notes": "One card payment to Apple each month.",
+      "parts": [
+        {
+          "id": "p-1",
+          "name": "iCloud+ 200GB",
+          "amount": 2.99
+        },
+        {
+          "id": "p-2",
+          "name": "Apple Music",
+          "amount": 10.99
+        },
+        {
+          "id": "p-3",
+          "name": "Headspace",
+          "amount": 7.99
+        }
+      ]
     },
     {
       "id": "i-15",

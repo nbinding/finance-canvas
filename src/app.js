@@ -1,8 +1,8 @@
 // Finance Canvas: the app. State, saving on this device, rendering, menus, dialogs, import and export.
 
 import { overlay, toast, copy, onHold, esc, money, amountWords, mark } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, describeRunway, stability, today } from './engine.js';
-import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid } from './model.js';
+import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts } from './engine.js';
+import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
 import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy } from './layout.js';
 import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
 import { frame as renderFrame, frameTitle, ICONS, per } from './render.js';
@@ -28,6 +28,8 @@ const state = {
   accent: ACCENTS[0].hex,
   cls: 'desktop',
   periods: {},
+  expanded: {},   // board id → Set of opened column indexes (view state, not saved)
+  displaced: {},  // board id → { frame id: px pushed down } so frames can come back up when the board shrinks
   history: [],
   saved: true,
 };
@@ -111,7 +113,7 @@ function render() {
   document.body.dataset.mode = state.mode;
   document.body.dataset.preview = state.override !== 'auto' && !spatial && deviceClass() !== state.cls ? state.cls : '';
   const layout = ensureLayout(state.cls);
-  const ctx = { cls: state.cls, mode: state.mode, periods: state.periods, from: today() };
+  const ctx = { cls: state.cls, mode: state.mode, periods: state.periods, expanded: state.expanded, from: today() };
   const frames = [...plan.frames].sort((a, b) => a.order - b.order);
   worldEl.innerHTML = frames.map(f => renderFrame(f, plan, spatial ? layout[f.id] : null, ctx)).join('');
   if (spatial) {
@@ -119,8 +121,42 @@ function render() {
     worldEl.style.width = b.x + b.w + 'px'; worldEl.style.height = b.y + b.h + 'px';
   } else { worldEl.style.width = ''; worldEl.style.height = ''; }
   stage.apply();
+  syncBoards();
   renderDock(); renderToolbar(); renderSaved();
   restoreFocus(focus);
+}
+
+/**
+ * Boards grow and shrink with their content (e.g. when a week is opened up). Keep the saved height in step,
+ * push frames below out of the way, and give the space back when the board shrinks again.
+ */
+function syncBoards() {
+  if (!isSpatial(state.cls)) return;
+  let layout = state.plan.layouts[state.cls];
+  let changed = false;
+  for (const f of state.plan.frames.filter(x => x.kind === 'board' && !x.collapsed)) {
+    const el = document.getElementById('f-' + f.id);
+    if (!el || !layout[f.id]) continue;
+    const h = Math.ceil(el.offsetHeight / GRID) * GRID, old = layout[f.id].h;
+    if (Math.abs(h - old) < GRID) continue;
+    changed = true;
+    const moved = state.displaced[f.id] || {};
+    if (h < old) { for (const [k, dy] of Object.entries(moved)) if (layout[k]) layout[k].y -= dy; state.displaced[f.id] = {}; }
+    layout[f.id].h = h;
+    const before = Object.fromEntries(Object.entries(layout).map(([k, r]) => [k, r.y]));
+    layout = pushDown(layout, state.plan.frames, f.id);
+    const record = (state.displaced[f.id] ||= {});
+    for (const [k, r] of Object.entries(layout)) { const dy = r.y - before[k]; if (dy) record[k] = (record[k] || 0) + dy; }
+  }
+  if (!changed) return;
+  state.plan.layouts[state.cls] = layout;
+  for (const [k, r] of Object.entries(layout)) {
+    const el = document.getElementById('f-' + k);
+    if (el && el.style.top !== r.y + 'px') { el.classList.add('is-pushed'); el.style.top = r.y + 'px'; setTimeout(() => el.classList.remove('is-pushed'), 200); }
+  }
+  const b = bounds(Object.values(layout));
+  worldEl.style.width = b.x + b.w + 'px'; worldEl.style.height = b.y + b.h + 'px';
+  persist();
 }
 
 function rememberFocus() {
@@ -303,6 +339,7 @@ function frameMenu(anchor, id) {
       { label: 'Run across', hint: 'Left to right', checked: f.orientation === 'horizontal', run: () => setOrientation(f, 'horizontal') },
       { label: 'Run down', hint: 'Top to bottom', checked: f.orientation !== 'horizontal', run: () => setOrientation(f, 'vertical') },
       '-'] : []),
+    ...(f.kind === 'board' ? [{ label: 'Show every item', hint: 'Open all columns', checked: !!f.showAll, run: () => commit(p => { const fr = p.frames.find(x => x.id === id); fr.showAll = !fr.showAll; delete state.expanded[id]; }) }, '-'] : []),
     { label: f.collapsed ? 'Expand' : 'Collapse', run: () => commit(p => { p.frames.find(x => x.id === id).collapsed = !f.collapsed; settle(p, id); }) },
     { label: 'Zoom to this', disabled: !spatial, run: () => gotoFrame(id) },
     { label: 'Earlier in reading order', disabled: idx === 0, run: () => reorder(id, -1) },
@@ -368,6 +405,7 @@ const moneyField = (name, value, label) => `<div class="nb-field"><label class="
 function wireWords(form) {
   form.querySelectorAll('.nb-money__input').forEach(inp => {
     const out = form.querySelector(`[data-words-for="${inp.name}"]`);
+    if (!out) return; // part amounts don't read back in words
     const upd = () => { const n = Number(inp.value.replace(/[£,\s]/g, '')); out.textContent = inp.value && Number.isFinite(n) ? amountWords(n) : ''; inp.setAttribute('aria-invalid', String(!!inp.value && !Number.isFinite(n))); };
     inp.addEventListener('input', upd); upd();
   });
@@ -392,6 +430,13 @@ function itemDialog(item, defaults = {}) {
       </fieldset>
       ${lists().length ? `<fieldset class="fc-fieldset"><legend class="nb-field__label">Also in your lists</legend>
         <ul class="nb-choices">${lists().map(l => `<li><label class="nb-choice"><input type="checkbox" name="list" value="${esc(l.id)}" ${memberOf.has(l.id) ? 'checked' : ''}><span class="nb-choice__text"><strong>${esc(frameTitle(l))}</strong></span></label></li>`).join('')}</ul></fieldset>` : ''}
+      <details class="nb-disclosure fc-parts" ${it.parts?.length ? 'open' : ''}><summary>What’s in this payment?${it.parts?.length ? ` <small>${it.parts.length} parts</small>` : ''}</summary>
+        <div class="nb-stack">
+          <p class="nb-small">For one payment that covers several things, like an Apple, Google or Amazon bill, list what’s in it.</p>
+          <div class="fc-parts__rows">${(it.parts || []).map(partRow).join('')}</div>
+          <button type="button" class="fc-add__btn" data-do="addPart">${ICONS.plus}<span>Add a part</span></button>
+          <p class="nb-small" id="partsum" aria-live="polite"></p>
+        </div></details>
       <details class="nb-disclosure"><summary>Start and end dates, notes</summary>
         <div class="nb-stack">
           ${field('Starts', `<input class="nb-input" type="date" name="startDate" value="${esc(it.startDate || '')}">`, 'If it hasn’t started yet, like a new tenancy.')}
@@ -414,7 +459,21 @@ function itemDialog(item, defaults = {}) {
     </form>`);
   const form = $('#itemform');
   wireWords(form);
+  const partsSum = () => {
+    const amts = [...form.querySelectorAll('[name="partAmount"]')].map(x => Number(x.value.replace(/[£,\s]/g, '')) || 0);
+    const out = $('#partsum'); if (!amts.length) { out.textContent = ''; return; }
+    const sum = Math.round(amts.reduce((s, a) => s + a, 0) * 100) / 100, total = Number(form.amount.value.replace(/[£,\s]/g, '')) || 0;
+    const diff = Math.round((total - sum) * 100) / 100;
+    out.innerHTML = `Parts add up to <strong>${esc(money(sum))}</strong>${diff > 0 ? `, ${esc(money(diff))} less than the payment` : diff < 0 ? `, ${esc(money(-diff))} more than the payment` : ', the same as the payment'}.
+      ${diff ? `<button type="button" class="nb-text-button" data-do="useParts">Make the payment ${esc(money(sum))}</button>` : ''}`;
+  };
+  form.addEventListener('input', e => { if (e.target.closest('.fc-parts') || e.target.name === 'amount') partsSum(); });
+  partsSum();
   form.addEventListener('click', e => {
+    const pd = e.target.closest('[data-do]')?.dataset.do;
+    if (pd === 'addPart') { form.querySelector('.fc-parts__rows').insertAdjacentHTML('beforeend', partRow()); form.querySelector('.fc-parts__rows .fc-part:last-child input').focus(); partsSum(); return; }
+    if (pd === 'removePart') { e.target.closest('.fc-part').remove(); partsSum(); return; }
+    if (pd === 'useParts') { const sum = [...form.querySelectorAll('[name="partAmount"]')].reduce((s, x) => s + (Number(x.value.replace(/[£,\s]/g, '')) || 0), 0); form.amount.value = Math.round(sum * 100) / 100; form.amount.dispatchEvent(new Event('input')); partsSum(); return; }
     const pre = e.target.closest('[data-preset]');
     if (pre) {
       const p = PRESETS[+pre.dataset.preset];
@@ -435,7 +494,9 @@ function itemDialog(item, defaults = {}) {
     const err = $('#itemerror');
     if (!name) { err.textContent = 'Give it a name, like “Rent”.'; err.hidden = false; form.name.focus(); return; }
     if (!Number.isFinite(amount) || amount <= 0) { err.textContent = 'Add the amount in pounds, like 950 or 12.99.'; err.hidden = false; form.amount.focus(); return; }
-    const next = cleanItem({ ...it, name, amount, frequency: fd.get('frequency'), tier: fd.get('tier'), nextDate: fd.get('nextDate'), startDate: fd.get('startDate'), endDate: fd.get('endDate'), notes: fd.get('notes'),
+    const names = fd.getAll('partName'), amts = fd.getAll('partAmount');
+    const parts = names.map((n, k) => ({ id: it.parts?.[k]?.id, name: String(n).trim(), amount: amts[k] })).filter(pt => pt.name || Number(String(pt.amount).replace(/[£,\s]/g, '')));
+    const next = cleanItem({ ...it, parts, name, amount, frequency: fd.get('frequency'), tier: fd.get('tier'), nextDate: fd.get('nextDate'), startDate: fd.get('startDate'), endDate: fd.get('endDate'), notes: fd.get('notes'),
       status: e.submitter?.dataset.do === 'confirm' ? 'confirmed' : it.status });
     const chosen = new Set(fd.getAll('list'));
     close();
@@ -696,6 +757,83 @@ function searchDialog() {
   draw();
 }
 
+// ---------- breakdowns: every total can be opened to see what it's made of ----------
+function partsList(item, factor = 1) {
+  if (!item?.parts?.length) return '';
+  const gap = Math.round((item.amount - partsTotal(item)) * factor * 100) / 100;
+  return `<ul class="fc-bd__parts" aria-label="Made up of">${item.parts.map(pt => `<li><span>${esc(pt.name)}</span><b>${esc(money(pt.amount * factor))}</b></li>`).join('')}
+    ${Math.abs(gap) >= 0.01 ? `<li class="fc-bd__gap"><span>${gap > 0 ? 'Not accounted for' : 'Parts come to more than the payment'}</span><b>${esc(money(Math.abs(gap)))}</b></li>` : ''}</ul>`;
+}
+function bdRow(item, amount, meta) {
+  const factor = item.amount ? amount / item.amount : 1;
+  return `<li class="fc-bd__item"><button class="fc-bd__row" data-open-item="${esc(item.id)}">
+      <span class="fc-bd__name">${esc(item.name)}<small>${esc(meta)}</small></span><b>${esc(money(amount))}</b></button>${partsList(item, factor)}</li>`;
+}
+const fmtDay = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const itemById = id => state.plan.items.find(i => i.id === id);
+
+function breakdownDialog(frameId, data) {
+  const f = state.plan.frames.find(x => x.id === frameId);
+  const tier = data.tier ? tierById(data.tier) : null;
+  let title, body;
+  if (data.monthly) {
+    const items = (data.list ? f.members.map(itemById).filter(Boolean) : state.plan.items.filter(i => i.tier === data.tier)).filter(i => counts(i));
+    const total = items.reduce((s, i) => s + monthly(i), 0);
+    title = `${data.list ? frameTitle(f) : tier.label}, each month`;
+    body = `<ul class="fc-bd" role="list">${items.sort((a, b) => monthly(b) - monthly(a)).map(i => bdRow(i, Math.round(monthly(i) * 100) / 100,
+        `${money(i.amount)} ${per(i.frequency)}${i.frequency !== 'monthly' && i.frequency !== 'once' ? ' · averaged per month' : ''}`)).join('')}</ul>
+      <div class="nb-sum"><span class="nb-sum__label">Each month</span><span class="nb-sum__total">${esc(money(Math.round(total)))}</span></div>`;
+  } else {
+    const rows = project(state.plan, f.horizon, today());
+    const metaFor = (i, item) => [i.dates.length ? (i.dates.length === 1 ? 'Due ' : `${i.dates.length} payments: `) + i.dates.map(fmtDay).join(', ') : `${money(item.amount)} ${per(item.frequency)}, spread over the period`, item.source !== 'manual' ? SOURCES[item.source] : ''].filter(Boolean).join(' · ');
+    const tierBlock = (p, tid, heading) => {
+      const tt = p.tiers[tid];
+      if (!tt) return '';
+      return `${heading ? `<h3 class="fc-subhead">${esc(tierById(tid).label)} <span>${esc(money(Math.round(tt.total)))}</span></h3>` : ''}
+        <ul class="fc-bd" role="list">${tt.items.map(i => bdRow(itemById(i.id), i.amount, metaFor(i, itemById(i.id)))).join('')}</ul>`;
+    };
+    if (data.col != null && data.tier) {
+      const p = rows[+data.col], tt = p.tiers[data.tier];
+      title = `${tier.label} · ${p.label}`;
+      body = `${tierBlock(p, data.tier, false)}<div class="nb-sum"><span class="nb-sum__label">${esc(p.label)}</span><span class="nb-sum__total">${esc(money(Math.round(tt?.total || 0)))}</span></div>`;
+    } else if (data.col != null) {
+      const p = rows[+data.col];
+      const hasAccounts = state.plan.accounts.some(a => a.status === 'confirmed');
+      title = p.label + (p.sub ? ` (${p.sub})` : '');
+      body = `${['income', 'must', 'important', 'nice', 'cancel', 'buffer'].map(tid => tierBlock(p, tid, true)).join('') || '<p class="nb-small">Nothing in or out in this period.</p>'}
+        ${p.events.length ? `<h3 class="fc-subhead">Coming up</h3><ul class="fc-bd" role="list">${p.events.map(e => `<li class="fc-bd__item"><div class="fc-bd__row fc-bd__row--static"><span class="fc-bd__name">${esc(e.name)}<small>${esc(fmtDay(e.date))}</small></span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount))}</b></div></li>`).join('')}</ul>` : ''}
+        ${hasAccounts ? `<div class="nb-sum"><span><span class="nb-sum__label">Start of the period</span></span><span class="nb-sum__total">${esc(money(Math.round(p.opening)))}</span></div>` : ''}
+        <div class="nb-sum"><span><span class="nb-sum__label">Coming in</span></span><span class="nb-sum__total">+${esc(money(Math.round(p.in)))}</span></div>
+        <div class="nb-sum"><span><span class="nb-sum__label">Going out</span></span><span class="nb-sum__total">−${esc(money(Math.round(p.out)))}</span></div>
+        ${hasAccounts ? `<div class="nb-sum"><span><span class="nb-sum__label">${p.balance < 0 ? 'Short at the end' : 'Left at the end'}</span><span class="nb-sum__working">Start + in − out</span></span><span class="nb-sum__total">${esc(money(Math.abs(Math.round(p.balance))))}</span></div>` : ''}`;
+    } else {
+      // A whole row across the board's horizon: each item once, with how many payments fall in it.
+      const agg = new Map();
+      for (const p of rows) for (const i of p.tiers[data.tier]?.items || []) {
+        const a = agg.get(i.id) || { amount: 0, dates: [] };
+        a.amount += i.amount; a.dates.push(...i.dates); agg.set(i.id, a);
+      }
+      const total = [...agg.values()].reduce((s, a) => s + a.amount, 0);
+      title = `${tier.label} · ${HORIZONS[f.horizon].detail.toLowerCase()}`;
+      body = `<ul class="fc-bd" role="list">${[...agg.entries()].sort((a, b) => b[1].amount - a[1].amount).map(([id, a]) => {
+          const item = itemById(id);
+          return bdRow(item, Math.round(a.amount * 100) / 100, a.dates.length ? `${a.dates.length} ${a.dates.length === 1 ? 'payment' : 'payments'} of ${money(item.amount)}` : `${money(item.amount)} ${per(item.frequency)}`);
+        }).join('') || '<li class="nb-small">Nothing here in this period.</li>'}</ul>
+        <div class="nb-sum"><span class="nb-sum__label">${esc(HORIZONS[f.horizon].detail)}</span><span class="nb-sum__total">${esc(money(Math.round(total)))}</span></div>`;
+    }
+  }
+  const close = dialog(title, `<div class="nb-stack fc-breakdown">${body}<p class="nb-small">Tap anything to see or change it.</p></div>`, { wide: true });
+  close.body.addEventListener('click', e => {
+    const id = e.target.closest('[data-open-item]')?.dataset.openItem;
+    if (id) itemDialog(itemById(id));
+  });
+}
+
+const partRow = (pt = {}) => `<div class="fc-part">
+    <input class="nb-input" name="partName" value="${esc(pt.name || '')}" placeholder="e.g. iCloud+" aria-label="Part name" autocomplete="off">
+    <div class="nb-money fc-part__amt"><span class="nb-money__unit">£</span><input class="nb-money__input" name="partAmount" inputmode="decimal" value="${pt.amount ?? ''}" placeholder="0" aria-label="Part amount"></div>
+    <button type="button" class="nb-icon-button" data-do="removePart" aria-label="Remove this part">${ICONS.x}</button></div>`;
+
 function appearanceDialog() {
   const custom = !ACCENTS.some(a => a.hex === state.accent);
   dialog('Appearance', `
@@ -818,6 +956,15 @@ document.addEventListener('click', e => {
     case 'gotoTier': { const f = state.plan.frames.find(x => x.kind === 'tier' && x.tier === t.dataset.tier); if (f) gotoFrame(f.id, { flash: true }); return; }
     case 'horizon': return commit(p => { p.frames.find(f => f.id === frameId).horizon = t.dataset.horizon; const r = p.layouts[state.cls]?.[frameId]; if (r) r.w = Math.max(r.w, defaultSize({ kind: 'board', horizon: t.dataset.horizon }, state.cls).w); settle(p, frameId); });
     case 'period': state.periods[frameId] = (state.periods[frameId] || 0) + Number(t.dataset.step); return render();
+    case 'expandCol': case 'collapseCol': {
+      const set = (state.expanded[frameId] ||= new Set()), col = Number(t.dataset.col);
+      if (act === 'expandCol') set.add(col); else set.delete(col);
+      render();
+      const again = worldEl.querySelector(`[data-frame="${CSS.escape(frameId)}"] [data-act="${act === 'expandCol' ? 'collapseCol' : 'expandCol'}"][data-col="${col}"]`);
+      again?.focus({ preventScroll: true });
+      return;
+    }
+    case 'breakdown': return breakdownDialog(frameId, t.dataset);
     case 'confirm': case 'dismiss': {
       const c = t.closest('[data-item], [data-event]');
       const coll = c.dataset.item ? 'items' : 'events', id = c.dataset.item || c.dataset.event;
