@@ -65,7 +65,7 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
 - **Bring your own AI.** *File → Bring in from your AI assistant* gives you a message to paste into Claude (with a finance connector such as Era Context). You paste its JSON reply back in. Everything it sends arrives as dotted *suggestions* that don't count until you confirm them.
 - **Import and export.** *File → Save a copy* saves the plan as a JSON file. You can open a file from the File menu or drop it onto the window.
 - **Safety and comfort features:**
-  - a **Leave** button that leaves the page quickly
+  - an **Exit this page** button that leaves the site quickly
   - press-and-hold to delete everything on this device
   - undo (⌘Z)
   - find (⌘K)

@@ -3,17 +3,17 @@
 // nudged until it passes: text 4.5:1, shapes 3:1. Pure functions, so they're tested in Node.
 
 export const ACCENTS = [
-  { id: 'yellow', label: 'Sunshine', hex: '#f5c518' },
+  { id: 'yellow', label: 'Yellow', hex: '#f5c518' },
   { id: 'amber', label: 'Amber', hex: '#e8922b' },
   { id: 'coral', label: 'Coral', hex: '#e8735c' },
   { id: 'rose', label: 'Rose', hex: '#d9668f' },
   { id: 'violet', label: 'Violet', hex: '#7c5cc4' },
   { id: 'blue', label: 'Blue', hex: '#3a72c9' },
   { id: 'teal', label: 'Teal', hex: '#1f8a83' },
-  { id: 'forest', label: 'Forest', hex: '#29464a' },
-  { id: 'graphite', label: 'Graphite', hex: '#4a4d52' },
+  { id: 'forest', label: 'Green', hex: '#29464a' },
+  { id: 'graphite', label: 'Grey', hex: '#4a4d52' },
 ];
-export const MODES = { system: 'Match this device', light: 'Light', dark: 'Dark' };
+export const MODES = { system: 'System', light: 'Light', dark: 'Dark' };
 
 // ---------- colour maths ----------
 export function hexToRgb(hex) {

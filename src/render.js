@@ -43,8 +43,8 @@ export function card(item, { horizontal = false } = {}) {
     <div class="fc-card__top">${STATUS_MARK[item.status] || ''}<span class="fc-card__name">${esc(item.name)}</span><span class="fc-card__amt">${esc(money(item.amount))}</span></div>
     <div class="fc-card__meta">${esc(meta)}${item.parts?.length ? `<span class="fc-src">${item.parts.length} parts</span>` : ''}${item.source !== 'manual' ? `<span class="fc-src">${esc(SOURCES[item.source])}</span>` : ''}</div>
     ${item.status === 'proposed' ? `${item.reason ? `<p class="fc-card__reason">${esc(item.reason)}</p>` : ''}
-      <div class="fc-card__actions edit-only"><button class="fc-mini fc-mini--solid" data-act="confirm">${ICONS.check}Confirm</button><button class="fc-mini" data-act="dismiss">Not right</button></div>` : ''}
-    ${item.status === 'cancelled' ? '<p class="fc-card__reason">Cancelled — check the next payment doesn’t go out.</p>' : ''}
+      <div class="fc-card__actions edit-only"><button class="fc-mini fc-mini--solid" data-act="confirm">${ICONS.check}Confirm</button><button class="fc-mini" data-act="dismiss">Dismiss</button></div>` : ''}
+    ${item.status === 'cancelled' ? '<p class="fc-card__reason">Cancelled. Check the next payment doesn’t go out.</p>' : ''}
   </li>`;
 }
 
@@ -101,7 +101,7 @@ function listFrame(frame, plan, pos) {
 function noteFrame(frame, plan, pos, { mode }) {
   const sticky = frame.kind === 'sticky';
   const inner = mode === 'plan'
-    ? `<label class="nb-sr-only" for="n-${esc(frame.id)}">${sticky ? 'Sticky note' : 'Note'}</label><textarea class="fc-note" id="n-${esc(frame.id)}" data-note="${esc(frame.id)}" placeholder="${sticky ? 'Jot it down…' : 'Anything you want to remember…'}">${esc(frame.body || '')}</textarea>`
+    ? `<label class="nb-sr-only" for="n-${esc(frame.id)}">${sticky ? 'Sticky note' : 'Note'}</label><textarea class="fc-note" id="n-${esc(frame.id)}" data-note="${esc(frame.id)}" placeholder="${sticky ? 'Write a note…' : 'Anything you want to remember…'}">${esc(frame.body || '')}</textarea>`
     : `<p class="fc-note fc-note--read">${esc(frame.body || '')}</p>`;
   // Stickies sit at a slight angle, like a real Post-it; the angle comes from the id, so it's the same every time.
   const tilt = sticky ? ([...frame.id].reduce((s, c) => s + c.charCodeAt(0), 0) % 5 - 2) * 0.6 : 0;
@@ -115,7 +115,7 @@ function eventsFrame(frame, plan, pos) {
     ${events.length ? events.map(e => `<li class="fc-card fc-card--event${horizontal ? ' fc-card--h' : ''}" data-event="${esc(e.id)}" data-status="${esc(e.status)}" tabindex="0">
         <div class="fc-card__top">${STATUS_MARK[e.status] || ''}<span class="fc-card__name">${esc(e.name)}</span><span class="fc-card__amt">${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</span></div>
         <div class="fc-card__meta">${esc(fmtDate(e.date))}${e.source !== 'manual' ? `<span class="fc-src">${esc(SOURCES[e.source])}</span>` : ''}</div>
-        ${e.status === 'proposed' ? `<div class="fc-card__actions edit-only"><button class="fc-mini fc-mini--solid" data-act="confirm">${ICONS.check}Confirm</button><button class="fc-mini" data-act="dismiss">Not right</button></div>` : ''}
+        ${e.status === 'proposed' ? `<div class="fc-card__actions edit-only"><button class="fc-mini fc-mini--solid" data-act="confirm">${ICONS.check}Confirm</button><button class="fc-mini" data-act="dismiss">Dismiss</button></div>` : ''}
       </li>`).join('') : '<li class="fc-empty">A settlement, a final payment, a child starting school: dated changes go here.</li>'}
     <li class="fc-add edit-only"><button class="fc-add__btn" data-act="addEvent">${ICONS.plus}<span>Add something coming up</span></button></li>
   </ul>`;
@@ -138,8 +138,8 @@ function runwayFrame(frame, plan, pos) {
     </div>
     ${st.proposed ? `<p class="fc-small"><span class="fc-hatch-key" aria-hidden="true"></span>If you confirm ${st.proposed} ${st.proposed === 1 ? 'suggestion' : 'suggestions'}: ${esc(describeRunway(withProposed).replace('Your money covers ', '').replace(/\.$/, ''))}</p>` : ''}
     <p class="fc-mode">${st.stable
-      ? `<span class="nb-status nb-status--done nb-status--sm" aria-hidden="true">${ICONS.check}</span><span><strong>Steady.</strong> Your essentials are covered. You can start planning further ahead.</span>`
-      : `<span class="nb-status nb-status--now nb-status--sm" aria-hidden="true"></span><span><strong>Getting steady.</strong> Focus on the next few weeks: what must be paid, and what can stop.</span>`}</p>
+      ? `<span class="nb-status nb-status--done nb-status--sm" aria-hidden="true">${ICONS.check}</span><span><strong>Essentials covered.</strong> You can start planning further ahead.</span>`
+      : `<span class="nb-status nb-status--now nb-status--sm" aria-hidden="true"></span><span><strong>Focus on the next few weeks.</strong> Pay what must be paid and look at what can stop.</span>`}</p>
     <div class="nb-sum"><span><span class="nb-sum__label">Money available now</span><span class="nb-sum__working">${accounts.length ? 'From your accounts below' : 'Add your accounts below'}</span></span><span class="nb-sum__total">${esc(money(r.liquid))}</span></div>
     <div class="nb-sum"><span><span class="nb-sum__label">Essentials each month</span><span class="nb-sum__working">Must pay + Important + Budgets</span></span><span class="nb-sum__total">${esc(money(Math.round(r.essentials)))}</span></div>
     <div class="nb-sum"><span><span class="nb-sum__label">Money in each month</span></span><span class="nb-sum__total">${esc(money(Math.round(r.income)))}</span></div>
@@ -250,11 +250,11 @@ function answerStrip(plan, frame, ctx, cycle) {
   const lowest = !a.hasAccounts
     ? `<button class="fc-answer" data-act="addAccount"><span class="fc-answer__q">Lowest point</span><strong>Add your accounts</strong><small>to see your balance week by week</small></button>`
     : `<button class="fc-answer" data-act="breakdown" data-col="${a.lowest.index}" ${a.lowest.balance < 0 ? 'data-tight="true"' : ''}><span class="fc-answer__q">Lowest point</span>
-        <strong>${a.lowest.balance < 0 ? `${abs(a.lowest.balance)} short` : `${esc(money(Math.round(a.lowest.balance)))} left`}</strong><small>${esc(a.lowest.label)}${a.lowest.balance < 0 ? ' · the tightest point' : ''}</small>
+        <strong>${a.lowest.balance < 0 ? `${abs(a.lowest.balance)} short` : `${esc(money(Math.round(a.lowest.balance)))} left`}</strong><small>${esc(a.lowest.label)}</small>
         ${a.lowestAll && Math.abs(a.lowestAll.balance - a.lowest.balance) >= 0.5 ? `<small class="fc-answer__all">${secondIncludes(plan) === 'budgets' ? 'After budgets' : 'All in'}: ${a.lowestAll.balance < 0 ? `${abs(a.lowestAll.balance)} short` : `${esc(money(Math.round(a.lowestAll.balance)))} left`}, ${esc(a.lowestAll.label)}</small>` : ''}</button>`;
   const preview = ctx.whatIf?.size ? `<div class="fc-preview" role="status">
       <p><strong>Previewing without ${ctx.whatIf.size} ${ctx.whatIf.size === 1 ? 'thing' : 'things'}:</strong> ${esc(money(Math.round(a.stopped)))} a month back${a.lowest ? `, lowest point ${a.lowest.balance < 0 ? abs(a.lowest.balance) + ' short' : esc(money(Math.round(a.lowest.balance))) + ' left'}` : ''}.</p>
-      <button class="fc-mini fc-mini--solid" data-act="whatIfApply">Cancel them for real</button><button class="fc-mini" data-act="whatIfClear">Stop previewing</button></div>` : '';
+      <button class="fc-mini fc-mini--solid" data-act="whatIfApply">Cancel these</button><button class="fc-mini" data-act="whatIfClear">Stop previewing</button></div>` : '';
   const withP = ctx.withProposed ? `<div class="fc-preview" role="status"><p><strong>Counting suggestions as if they were confirmed.</strong> Dotted payments are suggestions.</p>
       <button class="fc-mini fc-mini--solid" data-act="review">Review them</button><button class="fc-mini" data-act="withProposedOff">Stop</button></div>` : '';
   const issues = checks(plan, ctx.from);
@@ -262,9 +262,9 @@ function answerStrip(plan, frame, ctx, cycle) {
       ${issues.length ? `<span class="nb-status nb-status--later nb-status--sm" aria-hidden="true">?</span><span><strong>${issues.length} ${issues.length === 1 ? 'thing' : 'things'} could make these balances wrong.</strong> Check them</span>`
         : `<span class="nb-status nb-status--done nb-status--sm" aria-hidden="true">${ICONS.check}</span><span>Balances start from your accounts today, with every payment on its date. How it’s worked out</span>`}</button>`;
   return `<div class="fc-strip" role="group" aria-label="Your three answers">
-      <button class="fc-answer" data-act="breakdown" data-col="0" data-tier="must"><span class="fc-answer__q">Must pay ${unit}</span><strong>${esc(money(Math.round(a.mustNow)))}</strong><small>${a.mustCount ? `${a.mustCount} ${a.mustCount === 1 ? 'payment' : 'payments'} still to go` : a.mustNow >= 0.5 ? 'Spread from payments with no date' : 'Nothing left to pay'}</small></button>
+      <button class="fc-answer" data-act="breakdown" data-col="0" data-tier="must"><span class="fc-answer__q">Must pay ${unit}</span><strong>${esc(money(Math.round(a.mustNow)))}</strong><small>${a.mustCount ? `${a.mustCount} ${a.mustCount === 1 ? 'payment' : 'payments'} still to go` : a.mustNow >= 0.5 ? 'From bills with no date' : 'Nothing left to pay'}</small></button>
       ${lowest}
-      <button class="fc-answer" data-act="whatIf"><span class="fc-answer__q">Could stop</span><strong>${esc(money(Math.round(a.couldStop)))}<small> a month</small></strong><small>Try switching things off</small></button>
+      <button class="fc-answer" data-act="whatIf"><span class="fc-answer__q">Could cancel</span><strong>${esc(money(Math.round(a.couldStop)))}<small> a month</small></strong><small>See what you could save</small></button>
     </div>${checkLine}${withP}${preview}`;
 }
 
@@ -277,7 +277,7 @@ function accountsCorner(plan) {
   const fmt = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   return `<button class="fc-corner" data-act="accounts" aria-label="In your accounts today: about ${esc(money(Math.round(cash)))}. Open your accounts.">
     <small>${stale ? 'Estimated today' : 'In your accounts'}</small><strong>${cash < 0 ? '−' : ''}${abs(cash)}</strong>${stale ? `<small>From ${esc(fmt(bt.asOf))}: ${esc(abs(bt.base))}</small>` : ''}
-    <small>${confirmed.length} ${confirmed.length === 1 ? 'account' : 'accounts'}${debt ? ` · ${abs(debt)} owed` : ''}${waiting ? ` · ${waiting} to confirm` : ''}</small></button>`;
+    <small>${[debt ? `${abs(debt)} owed` : `${confirmed.length} ${confirmed.length === 1 ? 'account' : 'accounts'}`, waiting ? `${waiting} to confirm` : ''].filter(Boolean).join(' · ')}</small></button>`;
 }
 
 /** A horizon board: tier rows × period columns, with the Answer strip and Balance line on the Weeks. */
@@ -312,7 +312,7 @@ function boardFrame(frame, plan, pos, ctx) {
     ? `<span class="nb-status nb-status--now nb-status--sm" aria-hidden="true"></span>${abs(p.balanceBills)} short` : `${esc(money(Math.round(p.balanceBills)))} left`}</span>
     ${Math.abs(allOf(p) - p.balanceBills) >= 0.5 || extra(p) ? `<span class="fc-board__bal fc-board__bal--all" ${allOf(p) < 0 ? 'data-short="true"' : ''} title="If ${esc(money(Math.round(p.balanceBills - allOf(p))))} of ${second === 'budgets' ? 'budgets' : 'budgets and buffers'} is spent from today to the end of ${esc(p.label)}">
       ${allOf(p) < 0 ? `${abs(allOf(p))} short` : `${esc(money(Math.round(allOf(p))))} left`} <small>${second === 'budgets' ? 'after budgets' : 'all in'}</small></span>` : ''}`;
-  const netBtn = (p, i) => `<button class="fc-board__net" data-act="breakdown" data-col="${i}" aria-label="Everything in ${esc(p.label)}">${p.net >= 0 ? '+' : '−'}${abs(p.net)}</button>`;
+  const netBtn = (p, i) => !p.in && !p.out ? '' : `<button class="fc-board__net" data-act="breakdown" data-col="${i}" aria-label="Everything in ${esc(p.label)}">${p.net >= 0 ? '+' : '−'}${abs(p.net)}</button>`;
 
   const sum = (p, i) => !hasAccounts ? netBtn(p, i) : `<button class="fc-board__sum" data-act="breakdown" data-col="${i}" aria-label="${esc(p.label)}: start ${esc(money(Math.round(p.openingBills)))}, in ${esc(money(Math.round(p.in)))}, bills out ${esc(money(Math.round(p.outBills)))}${extra(p) ? `, budgets${second === 'all' ? ' and buffers' : ''} ${esc(money(Math.round(extra(p))))}` : ''}">
       <span><small>${i === 0 ? 'Now' : 'Start'}</small>${p.openingBills < 0 ? '−' : ''}${abs(p.openingBills)}</span>

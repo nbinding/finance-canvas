@@ -10,6 +10,10 @@ import { createStage } from './stage.js';
 import { ASSISTANT_PROMPT } from './assistant.js';
 
 const KEY = 'finance-canvas:plan';
+// Shortcut hints match the keyboard: ⌘ on Apple devices, Ctrl elsewhere.
+const MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+const KBD = k => (MAC ? '⌘' : 'Ctrl+') + k;
+const UNDO = `${KBD('Z')} to undo`;
 const PREF_KEY = 'finance-canvas:prefs';
 const SAMPLES = [
   { file: 'samples/sam-separating.json', name: 'Sam', hint: 'Separating, renting, paying a solicitor' },
@@ -217,7 +221,7 @@ function nextAction() {
   if (st.proposed) return { label: `Review ${st.proposed} ${st.proposed === 1 ? 'suggestion' : 'suggestions'}`, act: 'review' };
   if (!p.accounts.length) return { label: 'Add what’s in your accounts', act: 'addAccount' };
   if (!p.items.some(i => i.tier === 'income')) return { label: 'Add your money in', act: 'addItem', tier: 'income' };
-  if (!st.stable && p.items.some(i => i.tier === 'cancel' && i.status === 'confirmed')) return { label: 'Look at what could stop', act: 'whatIf' };
+  if (!st.stable && p.items.some(i => i.tier === 'cancel' && i.status === 'confirmed')) return { label: 'See what you could cancel', act: 'whatIf' };
   return { label: 'Save a copy of your plan', act: 'export' };
 }
 function renderDock() {
@@ -235,7 +239,7 @@ function renderToolbar() {
   document.querySelectorAll('[data-act="mode"]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.value === state.mode)));
   $('#undo').disabled = !state.history.length;
 }
-function renderSaved() { $('#saved').textContent = state.saved ? 'Saved on this device' : 'Not saved — this browser is blocking storage. Save a copy.'; }
+function renderSaved() { $('#saved').textContent = state.saved ? 'Saved on this device' : 'Not saved. This browser is blocking storage, so save a copy.'; }
 
 // ---------- stage ----------
 const stage = createStage({
@@ -374,8 +378,8 @@ document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e
 
 function fileMenu(anchor) {
   openMenu(anchor, [
-    { label: 'Save a copy…', hint: 'Download your plan as a file', kbd: '⌘S', run: exportPlan },
-    { label: 'Open a plan file…', kbd: '⌘O', run: () => $('#fileinput').click() },
+    { label: 'Save a copy…', hint: 'Download your plan as a file', kbd: KBD('S'), run: exportPlan },
+    { label: 'Open a plan file…', kbd: KBD('O'), run: () => $('#fileinput').click() },
     { label: 'Bring in from your AI assistant…', run: assistantDialog },
     '-',
     { heading: 'Explore an example' },
@@ -450,7 +454,7 @@ function frameMenu(anchor, id) {
     { label: 'Later in reading order', disabled: idx === sorted.length - 1, run: () => reorder(id, 1) },
     ...(['list', 'note', 'sticky', 'board', 'events'].includes(f.kind) ? [{ label: 'Rename…', run: () => frameNameDialog(f) }] : []),
     ...(['tier', 'runway', 'events'].includes(f.kind) ? ['-', { label: 'Hide', hint: 'Show it again from View', run: () => commit(p => { p.frames.find(x => x.id === id).hidden = true; for (const l of Object.values(p.layouts)) delete l[id]; }, `Hid ${frameTitle(f)}. Find it under View.`) }] : []),
-    ...(['list', 'note', 'sticky', 'board'].includes(f.kind) ? ['-', { label: 'Remove', danger: true, run: () => commit(p => { p.frames = p.frames.filter(x => x.id !== id); for (const l of Object.values(p.layouts)) delete l[id]; }, `Removed ${frameTitle(f)}. ⌘Z to undo.`) }] : []),
+    ...(['list', 'note', 'sticky', 'board'].includes(f.kind) ? ['-', { label: 'Remove', danger: true, run: () => commit(p => { p.frames = p.frames.filter(x => x.id !== id); for (const l of Object.values(p.layouts)) delete l[id]; }, `Removed ${frameTitle(f)}. ${UNDO}.`) }] : []),
   ]);
 }
 
@@ -491,11 +495,13 @@ function setOverride(k) { state.override = k; writePrefs(); render(); requestAni
 // ---------- dialogs ----------
 let closeDialog = null;
 function dialog(title, body, { wide = false } = {}) {
+  // Start at the title unless the body asks for a field (forms focus their first input).
+  const autofocusTitle = !body.includes('data-nb-autofocus');
   closeDialog?.();
   const sheet = state.cls === 'mobile';
   dialogEl.className = (sheet ? 'nb-sheet' : 'nb-dialog') + (wide ? ' fc-dialog--wide' : '');
   dialogEl.innerHTML = `${sheet ? '<div class="nb-sheet__grip"></div>' : ''}
-    <div class="nb-dialog__head"><h2 class="nb-dialog__title" id="dialog-title">${esc(title)}</h2>
+    <div class="nb-dialog__head"><h2 class="nb-dialog__title" id="dialog-title" tabindex="-1" ${autofocusTitle ? 'data-nb-autofocus' : ''}>${esc(title)}</h2>
     <button class="nb-icon-button" data-nb-close aria-label="Close">${ICONS.x}</button></div><div class="fc-dialog-body">${body}</div>`;
   const close = overlay(dialogEl, { onClose: () => { if (closeDialog === close) closeDialog = null; dialogEl.innerHTML = ''; } });
   closeDialog = close;
@@ -563,7 +569,7 @@ function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
       <p class="nb-field__error" id="itemerror" role="alert" hidden></p>
       <div class="nb-dialog__actions">
         ${it.status === 'proposed' ? '<button type="submit" class="nb-button" data-do="confirm">Confirm</button>' : `<button type="submit" class="nb-button">${isNew ? 'Add' : 'Save'}</button>`}
-        ${!isNew ? `<button type="button" class="nb-text-button nb-text-button--danger" data-do="delete">${it.status === 'proposed' ? 'Not right — remove' : 'Delete'}</button>` : ''}
+        ${!isNew ? `<button type="button" class="nb-text-button nb-text-button--danger" data-do="delete">${it.status === 'proposed' ? 'Remove suggestion' : 'Delete'}</button>` : ''}
         ${it.status === 'cancelled' ? '<button type="button" class="nb-text-button" data-do="restore">It’s still going out</button>' : ''}
       </div>
     </form>`);
@@ -578,7 +584,7 @@ function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
     const sum = Math.round(amts.reduce((s, a) => s + a, 0) * 100) / 100, total = Number(form.amount.value.replace(/[£,\s]/g, '')) || 0;
     const diff = Math.round((total - sum) * 100) / 100;
     out.innerHTML = `Parts add up to <strong>${esc(money(sum))}</strong>${diff > 0 ? `, ${esc(money(diff))} less than the payment` : diff < 0 ? `, ${esc(money(-diff))} more than the payment` : ', the same as the payment'}.
-      ${diff ? `<button type="button" class="nb-text-button" data-do="useParts">Make the payment ${esc(money(sum))}</button>` : ''}`;
+      ${diff ? `<button type="button" class="nb-text-button" data-do="useParts">Set the payment to ${esc(money(sum))}</button>` : ''}`;
   };
   form.addEventListener('input', e => { if (e.target.closest('.fc-parts') || e.target.name === 'amount') partsSum(); });
   partsSum();
@@ -612,7 +618,7 @@ function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
       return;
     }
     const act = e.target.closest('[data-do]')?.dataset.do;
-    if (act === 'delete') { close(); commit(pl => { pl.items = pl.items.filter(i => i.id !== it.id); delete pl.overrides?.[it.id]; pl.frames.forEach(f => { if (f.members) f.members = f.members.filter(m => m !== it.id); if (f.cycle === it.id) delete f.cycle; }); }, `Removed ${it.name}. ⌘Z to undo.`); }
+    if (act === 'delete') { close(); commit(pl => { pl.items = pl.items.filter(i => i.id !== it.id); delete pl.overrides?.[it.id]; pl.frames.forEach(f => { if (f.members) f.members = f.members.filter(m => m !== it.id); if (f.cycle === it.id) delete f.cycle; }); }, `Removed ${it.name}. ${UNDO}.`); }
     if (act === 'cancelled') { close(); commit(pl => { pl.items.find(i => i.id === it.id).status = 'cancelled'; }, `Marked ${it.name} as cancelled`); }
     if (act === 'restore') { close(); commit(pl => { pl.items.find(i => i.id === it.id).status = 'confirmed'; }); }
   });
@@ -663,7 +669,7 @@ function accountDialog(acc) {
   wireWords(form);
   const showFor = () => { const debt = ['credit', 'loan'].includes(form.type.value); form.querySelectorAll('[data-for]').forEach(el => { el.hidden = el.dataset.for !== (debt ? 'debt' : 'cash'); }); };
   form.type.addEventListener('change', showFor); showFor();
-  form.addEventListener('click', e => { if (e.target.closest('[data-do="delete"]')) { close(); commit(p => { p.accounts = p.accounts.filter(x => x.id !== a.id); }, 'Removed. ⌘Z to undo.'); } });
+  form.addEventListener('click', e => { if (e.target.closest('[data-do="delete"]')) { close(); commit(p => { p.accounts = p.accounts.filter(x => x.id !== a.id); }, `Removed. ${UNDO}.`); } });
   form.addEventListener('submit', e => {
     e.preventDefault();
     const fd = new FormData(form);
@@ -694,7 +700,7 @@ function eventDialog(ev) {
     </form>`);
   const form = $('#evform');
   wireWords(form);
-  form.addEventListener('click', e => { if (e.target.closest('[data-do="delete"]')) { close(); commit(p => { p.events = p.events.filter(x => x.id !== e0.id); }, 'Removed. ⌘Z to undo.'); } });
+  form.addEventListener('click', e => { if (e.target.closest('[data-do="delete"]')) { close(); commit(p => { p.events = p.events.filter(x => x.id !== e0.id); }, `Removed. ${UNDO}.`); } });
   form.addEventListener('submit', e => {
     e.preventDefault();
     const fd = new FormData(form);
@@ -733,12 +739,12 @@ function reviewDialog() {
   if (!rows.length) { toast('Nothing waiting for review'); return; }
   const close = dialog('Review suggestions', `
     <form class="nb-stack" id="revform">
-      <p class="nb-small">These came from ${rows.length === 1 ? 'a suggestion' : 'suggestions'}, not from you. Untick anything that looks wrong. You can change tiers on the canvas afterwards.</p>
+      <p class="nb-small">These came from ${rows.length === 1 ? 'a suggestion' : 'suggestions'}, not from you. Clear anything that looks wrong. You can change tiers on the canvas afterwards.</p>
       <ul class="nb-choices fc-review">${rows.map(r => `<li><label class="nb-choice"><input type="checkbox" name="pick" value="${r.kind}:${esc(r.id)}" checked><span class="nb-choice__text"><strong>${esc(r.title)}</strong><small>${esc(r.sub)}</small></span></label></li>`).join('')}</ul>
       <div class="nb-dialog__actions">
-        <button class="nb-button" data-do="confirm">Confirm ticked</button>
+        <button class="nb-button" data-do="confirm">Confirm selected</button>
         <button type="button" class="nb-button nb-button--secondary" data-do="later">Decide later</button>
-        <button type="button" class="nb-text-button nb-text-button--danger" data-do="remove">Remove ticked</button>
+        <button type="button" class="nb-text-button nb-text-button--danger" data-do="remove">Remove selected</button>
       </div>
     </form>`, { wide: true });
   const form = $('#revform');
@@ -748,7 +754,7 @@ function reviewDialog() {
   form.addEventListener('click', e => {
     const act = e.target.closest('[data-do]')?.dataset.do;
     if (act === 'later') close();
-    if (act === 'remove') { const n = picked().length; close(); apply((pl, k, id) => { pl[k] = pl[k].filter(x => x.id !== id); }); toast(`Removed ${n}. ⌘Z to undo.`); }
+    if (act === 'remove') { const n = picked().length; close(); apply((pl, k, id) => { pl[k] = pl[k].filter(x => x.id !== id); }); toast(`Removed ${n}. ${UNDO}.`); }
   });
 }
 
@@ -770,7 +776,7 @@ function assistantDialog() {
   close.body.addEventListener('click', async function onClick(e) {
     const act = e.target.closest('[data-do]')?.dataset.do;
     if (!act) return;
-    if (act === 'copy') { toast((await copy(ASSISTANT_PROMPT)) ? 'Message copied' : 'Couldn’t copy — select the text instead'); }
+    if (act === 'copy') { toast((await copy(ASSISTANT_PROMPT)) ? 'Message copied' : 'Couldn’t copy. Select the text and copy it instead.'); }
     if (act === 'paste') {
       const text = $('#pastebox').value;
       try { const raw = parseLoose(text); close.body.removeEventListener('click', onClick); close(); incoming(raw, 'assistant'); }
@@ -965,7 +971,7 @@ function breakdownDialog(frameId, data) {
         <div class="nb-sum"><span class="nb-sum__label">${esc(HORIZONS[f.horizon].detail)}</span><span class="nb-sum__total">${esc(money(Math.round(total)))}</span></div>`;
     }
   }
-  const close = dialog(title, `<div class="nb-stack fc-breakdown">${body}<p class="nb-small">Tap anything to see or change it.</p></div>`, { wide: true });
+  const close = dialog(title, `<div class="nb-stack fc-breakdown">${body}<p class="nb-small">Select an item to see or change it.</p></div>`, { wide: true });
   close.body.addEventListener('click', e => {
     const id = e.target.closest('[data-open-item]')?.dataset.openItem;
     if (id) itemDialog(itemById(id));
@@ -991,7 +997,7 @@ function checksDialog() {
       <div class="nb-row"><button class="nb-button nb-button--secondary" data-do="accounts">Update my balances</button></div></section>`;
     if (c.id === 'proposed') return `<section class="fc-check"><h3>${c.count ? `${c.count} suggested ${c.count === 1 ? 'payment isn’t' : 'payments aren’t'} counted yet` : `${c.accounts} suggested ${c.accounts === 1 ? 'account isn’t' : 'accounts aren’t'} counted yet`}</h3>
       <p>Suggestions from your assistant don’t count until you confirm them${c.count ? `: about ${esc(money(Math.round(c.monthlyOut)))} a month going out${c.monthlyIn ? ` and ${esc(money(Math.round(c.monthlyIn)))} coming in` : ''}` : ''}${c.accounts ? `${c.count ? ', plus ' : ''}${c.count ? `${c.accounts} ${c.accounts === 1 ? 'account' : 'accounts'}` : ''}` : ''}. Until then, your weeks may look ${c.monthlyOut > c.monthlyIn ? 'better' : 'different'} than they will be.</p>
-      <div class="nb-row"><button class="nb-button" data-do="review">Review suggestions</button><button class="nb-button nb-button--secondary" data-do="withProposed">${state.withProposed ? 'Stop counting them' : 'Count them for now'}</button></div></section>`;
+      <div class="nb-row"><button class="nb-button" data-do="review">Review suggestions</button><button class="nb-button nb-button--secondary" data-do="withProposed">${state.withProposed ? 'Stop including them' : 'Include them for now'}</button></div></section>`;
     if (c.id === 'undated') return `<section class="fc-check"><h3>${c.items.length} ${c.items.length === 1 ? 'payment has' : 'payments have'} no date</h3>
       <p>Without a date we can’t tell which week ${c.items.length === 1 ? 'it lands' : 'they land'} in, so ${c.items.length === 1 ? 'it’s' : 'they’re'} spread evenly: a quarter of a monthly bill each week. Monthly totals are right, but a single week can look better or worse than it will be. Add the next payment date:</p>
       ${itemsList(c.items)}</section>`;
@@ -1109,7 +1115,7 @@ function drawerDialog(tierId, frameId) {
     if (e.target.closest('[data-do="add"]')) return itemDialog(null, { tier: tierId });
     const act = e.target.closest('[data-act="confirm"], [data-act="dismiss"]');
     const c = e.target.closest('.fc-card[data-item]');
-    if (act && c) { e.stopPropagation(); const id = c.dataset.item; const it = itemById(id); close(); commit(p => { if (act.dataset.act === 'confirm') p.items.find(x => x.id === id).status = 'confirmed'; else p.items = p.items.filter(x => x.id !== id); }, act.dataset.act === 'confirm' ? `Confirmed ${it.name}` : `Removed ${it.name}. ⌘Z to undo.`); drawerDialog(tierId, frameId); return; }
+    if (act && c) { e.stopPropagation(); const id = c.dataset.item; const it = itemById(id); close(); commit(p => { if (act.dataset.act === 'confirm') p.items.find(x => x.id === id).status = 'confirmed'; else p.items = p.items.filter(x => x.id !== id); }, act.dataset.act === 'confirm' ? `Confirmed ${it.name}` : `Removed ${it.name}. ${UNDO}.`); drawerDialog(tierId, frameId); return; }
     if (c) itemDialog(itemById(c.dataset.item));
   });
 }
@@ -1118,7 +1124,7 @@ function drawerDialog(tierId, frameId) {
 function whatIfDialog() {
   const items = state.plan.items.filter(i => (i.tier === 'cancel' || i.tier === 'nice' || i.tier === 'important') && counts(i))
     .sort((a, b) => ['cancel', 'nice', 'important'].indexOf(a.tier) - ['cancel', 'nice', 'important'].indexOf(b.tier) || monthly(b) - monthly(a));
-  const close = dialog('What if you stopped…', `<form class="nb-stack" id="wiform">
+  const close = dialog('What if you cancelled…', `<form class="nb-stack" id="wiform">
       <p class="nb-small">Switch things off to preview the difference on your weeks. Nothing is cancelled until you say so.</p>
       ${items.length ? ['cancel', 'nice', 'important'].map(tid => {
         const list = items.filter(i => i.tier === tid);
@@ -1126,12 +1132,12 @@ function whatIfDialog() {
           <span class="nb-choice__text"><strong>${esc(i.name)}</strong><small>${esc(money(i.amount))} ${esc(per(i.frequency))}</small></span><span class="fc-switch__state" aria-hidden="true"></span></label></li>`).join('')}</ul>` : '';
       }).join('') : '<p class="fc-empty">Nothing in Important, Nice to have or Could cancel yet.</p>'}
       <p class="nb-sum" id="wisum" aria-live="polite"></p>
-      <div class="nb-dialog__actions"><button type="button" class="nb-button" data-nb-close>See it on my weeks</button></div></form>`, { wide: true });
+      <div class="nb-dialog__actions"><button type="button" class="nb-button" data-nb-close>Done</button></div></form>`, { wide: true });
   const form = $('#wiform');
   const update = () => {
     state.whatIf = new Set(new FormData(form).getAll('off'));
     const saved = [...state.whatIf].reduce((s, id) => s + monthly(itemById(id) || {}), 0);
-    $('#wisum').innerHTML = state.whatIf.size ? `<span class="nb-sum__label">Back in your pocket</span><span class="nb-sum__total">${esc(money(Math.round(saved)))}<small> a month</small></span>` : '';
+    $('#wisum').innerHTML = state.whatIf.size ? `<span class="nb-sum__label">Saved each month</span><span class="nb-sum__total">${esc(money(Math.round(saved)))}<small> a month</small></span>` : '';
     render();
   };
   form.addEventListener('change', update);
@@ -1140,7 +1146,7 @@ function whatIfDialog() {
 
 /** First run: just enough to light up the weeks. Balance today, next payday, and rent or mortgage. */
 function quickSetupDialog() {
-  const close = dialog('Let’s set up your weeks', `<form class="nb-stack fc-form" id="qsform" novalidate>
+  const close = dialog('Set up your weeks', `<form class="nb-stack fc-form" id="qsform" novalidate>
       <p class="nb-small">Three things, and you’ll see the next 13 weeks. Skip anything you’re not sure of. You can change it all later.</p>
       ${moneyField('balance', '', 'What’s in your main account today?')}
       <fieldset class="fc-fieldset"><legend class="nb-field__label">Your next pay or benefit payment</legend>
@@ -1150,7 +1156,7 @@ function quickSetupDialog() {
       <fieldset class="fc-fieldset"><legend class="nb-field__label">Rent or mortgage</legend>
         <div class="fc-row2">${field('Next due', '<input class="nb-input" type="date" name="rentDate">')}${moneyField('rentAmount', '', 'How much')}</div>
       </fieldset>
-      <div class="nb-dialog__actions"><button class="nb-button">Show me my weeks</button><button type="button" class="nb-text-button" data-do="skip">Skip, I’ll add things myself</button></div>
+      <div class="nb-dialog__actions"><button class="nb-button">Show my weeks</button><button type="button" class="nb-text-button" data-do="skip">Skip for now</button></div>
     </form>`, { wide: true });
   const form = $('#qsform'); wireWords(form);
   const n = v => { const x = Number(String(v || '').replace(/[£,\s]/g, '')); return Number.isFinite(x) && x > 0 ? x : 0; };
@@ -1182,7 +1188,7 @@ function appearanceDialog() {
       <fieldset class="fc-fieldset"><legend class="nb-field__label">Colour</legend>
         <div class="fc-swatches">
           ${ACCENTS.map(a => `<label class="fc-swatch"><input type="radio" name="accent" value="${a.hex}" ${state.accent === a.hex ? 'checked' : ''}><span class="fc-swatch__dot" style="background:${a.hex}"></span><span>${esc(a.label)}</span></label>`).join('')}
-          <label class="fc-swatch"><input type="radio" name="accent" value="custom" ${custom ? 'checked' : ''}><span class="fc-swatch__dot fc-swatch__dot--custom" style="background:${esc(custom ? state.accent : '#ffffff')}"></span><span>Your own</span></label>
+          <label class="fc-swatch"><input type="radio" name="accent" value="custom" ${custom ? 'checked' : ''}><span class="fc-swatch__dot fc-swatch__dot--custom" style="background:${esc(custom ? state.accent : '#ffffff')}"></span><span>Custom</span></label>
         </div>
         <label class="nb-field fc-custom" ${custom ? '' : 'hidden'}><span class="nb-field__label">Pick a colour</span><input type="color" class="fc-color" name="custom" value="${esc(state.accent)}"></label>
         <p class="nb-field__hint">Text and buttons adjust automatically so they stay easy to read.</p>
@@ -1204,17 +1210,17 @@ function appearanceDialog() {
 }
 
 function welcomeDialog() {
-  const close = dialog('Let’s take this one step at a time', `
+  const close = dialog('Welcome to Finance Canvas', `
     <div class="nb-stack">
       <p class="nb-lead">Finance Canvas helps you see what has to be paid, how long your money lasts, and what can stop, then plan further ahead when you’re ready.</p>
       <ul class="nb-choices fc-welcome">
-        <li><button class="nb-choice fc-choice-btn" data-do="blank" data-nb-autofocus><span class="nb-choice__text"><strong>Set up my weeks</strong><small>Three quick questions, then you’ll see the next 13 weeks.</small></span></button></li>
+        <li><button class="nb-choice fc-choice-btn" data-do="blank"><span class="nb-choice__text"><strong>Set up my weeks</strong><small>Three quick questions, then you’ll see the next 13 weeks.</small></span></button></li>
         <li><button class="nb-choice fc-choice-btn" data-do="assistant"><span class="nb-choice__text"><strong>Bring it in from your AI assistant</strong><small>If you use Claude with a finance connector like Era.</small></span></button></li>
         <li><button class="nb-choice fc-choice-btn" data-do="open"><span class="nb-choice__text"><strong>Open a plan file</strong><small>One you saved before.</small></span></button></li>
       </ul>
-      <h3 class="fc-subhead">Or look around an example</h3>
+      <h3 class="fc-subhead">Or explore an example</h3>
       <div class="fc-presets">${SAMPLES.map((s, i) => `<button class="nb-chip nb-chip--sm" data-sample="${i}" title="${esc(s.hint)}">${esc(s.name)}: ${esc(s.hint.split(',')[0].toLowerCase())}</button>`).join('')}</div>
-      <div class="nb-privacy">${ICONS.lock}<p>Everything stays in this browser, on this device. Nothing is sent anywhere. Use <strong>Save a copy</strong> to keep a file of your plan or move it to another device. The <strong>Leave</strong> button at the top takes you away from this page quickly.</p></div>
+      <div class="nb-privacy">${ICONS.lock}<p>Everything stays in this browser, on this device. Nothing is sent anywhere. Use <strong>Save a copy</strong> to keep a file of your plan or move it to another device. <strong>Exit this page</strong>, at the top, takes you away from this site quickly.</p></div>
     </div>`, { wide: true });
   close.body.addEventListener('click', function onClick(e) {
     const act = e.target.closest('[data-do]')?.dataset.do, sample = e.target.closest('[data-sample]')?.dataset.sample;
@@ -1302,7 +1308,7 @@ document.addEventListener('click', e => {
     case 'whatIfApply': {
       const ids = [...state.whatIf], n = ids.length;
       state.whatIf.clear();
-      return commit(p => { for (const id of ids) { const i = p.items.find(x => x.id === id); if (i) i.status = 'cancelled'; } }, `Marked ${n} as cancelled. Each card has steps for cancelling. ⌘Z to undo.`);
+      return commit(p => { for (const id of ids) { const i = p.items.find(x => x.id === id); if (i) i.status = 'cancelled'; } }, `Marked ${n} as cancelled. Each card has steps for cancelling. ${UNDO}.`);
     }
     case 'horizon': return commit(p => { p.frames.find(f => f.id === frameId).horizon = t.dataset.horizon; const r = p.layouts[state.cls]?.[frameId]; if (r) r.w = Math.max(r.w, defaultSize({ kind: 'board', horizon: t.dataset.horizon }, state.cls).w); settle(p, frameId); });
     case 'period': state.periods[frameId] = (state.periods[frameId] || 0) + Number(t.dataset.step); return render();
@@ -1321,7 +1327,7 @@ document.addEventListener('click', e => {
       const thing = state.plan[coll].find(x => x.id === id);
       return act === 'confirm'
         ? commit(p => { p[coll].find(x => x.id === id).status = 'confirmed'; }, `Confirmed ${thing.name}`)
-        : commit(p => { p[coll] = p[coll].filter(x => x.id !== id); }, `Removed ${thing.name}. ⌘Z to undo.`);
+        : commit(p => { p[coll] = p[coll].filter(x => x.id !== id); }, `Removed ${thing.name}. ${UNDO}.`);
     }
   }
 });
@@ -1409,6 +1415,7 @@ window.addEventListener('resize', () => {
 
 // ---------- start ----------
 $('#brandmark').innerHTML = mark(24);
+if (!MAC) { document.querySelectorAll('.fc-kbd').forEach(k => { k.textContent = k.textContent.replace('⌘', 'Ctrl+'); }); document.querySelectorAll('[aria-label*="⌘"]').forEach(el => el.setAttribute('aria-label', el.getAttribute('aria-label').replace('⌘', 'Ctrl+'))); }
 const prefs = readPrefs();
 state.mode = prefs.mode === 'review' ? 'review' : 'plan';
 state.override = ['auto', 'ultrawide', 'desktop', 'tablet', 'mobile'].includes(prefs.override) ? prefs.override : 'auto';
