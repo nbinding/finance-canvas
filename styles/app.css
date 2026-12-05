@@ -48,7 +48,6 @@
    --fc-accent-edge is a dark edge for accent fills that are too pale to stand out on the background alone. */
 :root[data-fc-look="yellow"] { --fc-accent-edge: inset 0 0 0 1.5px var(--nb-ink); }
 [data-fc-look] .fc-runway__fill { background: var(--fc-strong, var(--nb-accent)); }
-[data-fc-look] .fc-brand svg { color: var(--fc-strong, var(--nb-accent)); }
 [data-fc-look] :is(.nb-status--done, .fc-mini--solid, .nb-segmented > [aria-checked="true"], .fc-seg-radio input:checked + span, .nb-button:not(.nb-button--secondary)) { box-shadow: var(--fc-accent-edge, none); }
 
 html, body { height: 100%; }
@@ -63,7 +62,7 @@ body { overflow: hidden; background: var(--fc-canvas); }
 .fc-panel { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: var(--nb-radius-md); background: var(--nb-surface); box-shadow: 0 0 0 1px var(--nb-line), var(--fc-shadow); }
 .fc-panel--title { gap: 6px; padding: 4px 8px 4px 10px; min-width: 0; }
 .fc-brand { min-height: 40px; gap: 8px; font-size: 1.05rem; white-space: nowrap; }
-.fc-brand svg { width: 24px; height: 24px; color: var(--nb-accent); }
+.fc-brand svg { width: 24px; height: 24px; border-radius: 6px; box-shadow: var(--fc-accent-edge, none); }
 .fc-divider { width: 1px; height: 18px; background: var(--nb-line); }
 .fc-spacer { flex: 1; pointer-events: none; }
 .fc-planname { display: flex; flex-direction: column; min-width: 0; padding: 0 6px; font-size: var(--nb-text-sm); font-weight: 600; line-height: 1.25; }

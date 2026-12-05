@@ -1,6 +1,6 @@
 // Finance Canvas: the app. State, saving on this device, rendering, menus, dialogs, import and export.
 
-import { overlay, toast, copy, onHold, esc, money, amountWords, mark } from '../ds/js/nb.js';
+import { overlay, toast, copy, onHold, esc, money, amountWords } from '../ds/js/nb.js';
 import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed, checks, balanceToday, secondIncludes, goneEarlier } from './engine.js';
 import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
 import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy, resolveAll } from './layout.js';
@@ -1576,7 +1576,10 @@ window.addEventListener('resize', () => {
 });
 
 // ---------- start ----------
-$('#brandmark').innerHTML = mark(24);
+// The app's mark: a rising staircase over the zero line, in the chosen accent (so it follows Appearance).
+$('#brandmark').innerHTML = `<svg viewBox="0 0 64 64" width="24" height="24" aria-hidden="true"><rect width="64" height="64" rx="15" style="fill:var(--nb-accent)"/>
+  <g style="stroke:var(--nb-accent-ink)" fill="none"><path d="M12 49h40" stroke-width="2.25" stroke-linecap="round" stroke-dasharray=".5 5" opacity=".55"/>
+  <path d="M13 41h9v-8.5h9V24h9v-8.5h6" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="miter"/></g><circle cx="52.5" cy="15.5" r="3.25" style="fill:var(--nb-accent-ink)"/></svg>`;
 if (!MAC) { document.querySelectorAll('.fc-kbd').forEach(k => { k.textContent = k.textContent.replace('⌘', 'Ctrl+'); }); document.querySelectorAll('[aria-label*="⌘"]').forEach(el => el.setAttribute('aria-label', el.getAttribute('aria-label').replace('⌘', 'Ctrl+'))); }
 const prefs = readPrefs();
 state.mode = prefs.mode === 'review' ? 'review' : 'plan';
