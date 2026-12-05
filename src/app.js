@@ -1,0 +1,811 @@
+// Finance Canvas: the app. State, saving on this device, rendering, menus, dialogs, import and export.
+
+import { overlay, toast, copy, onHold, esc, money, amountWords, mark } from '../ds/js/nb.js';
+import { FREQUENCIES, HORIZONS, describeRunway, stability, today } from './engine.js';
+import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid } from './model.js';
+import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID } from './layout.js';
+import { frame as renderFrame, frameTitle, ICONS, per } from './render.js';
+import { createStage } from './stage.js';
+import { ASSISTANT_PROMPT } from './assistant.js';
+
+const KEY = 'finance-canvas:plan';
+const PREF_KEY = 'finance-canvas:prefs';
+const SAMPLES = [
+  { file: 'samples/sam-separating.json', name: 'Sam', hint: 'Separating, renting, paying a solicitor' },
+  { file: 'samples/alex-bereaved.json', name: 'Alex', hint: 'Recently bereaved, mortgage, probate pending' },
+  { file: 'samples/jo-single-parent.json', name: 'Jo', hint: 'New single parent, Universal Credit, nursery' },
+];
+
+const $ = (s, el = document) => el.querySelector(s);
+const stageEl = $('#stage'), worldEl = $('#world'), dialogEl = $('#dialog');
+
+const state = {
+  plan: null,
+  mode: 'plan',
+  override: 'auto',
+  cls: 'desktop',
+  periods: {},
+  history: [],
+  saved: true,
+};
+
+// ---------- device preferences (not part of the plan) ----------
+function readPrefs() { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } }
+function writePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify({ mode: state.mode, override: state.override })); } catch { /* private mode */ } }
+
+// ---------- saving ----------
+let saveTimer;
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      state.plan.meta.updatedAt = new Date().toISOString();
+      localStorage.setItem(KEY, JSON.stringify(state.plan));
+      state.saved = true;
+    } catch { state.saved = false; }
+    renderSaved();
+  }, 250);
+}
+function loadStored() {
+  try { const raw = localStorage.getItem(KEY); return raw ? normalisePlan(JSON.parse(raw)) : null; } catch { return null; }
+}
+
+/** Change the plan: keeps an undo snapshot, saves and re-renders. */
+function commit(mutate, message) {
+  state.history.push(JSON.stringify(state.plan));
+  if (state.history.length > 50) state.history.shift();
+  mutate(state.plan);
+  persist(); render();
+  if (message) toast(message);
+}
+function undo() {
+  const prev = state.history.pop();
+  if (!prev) { toast('Nothing to undo'); return; }
+  state.plan = JSON.parse(prev); persist(); render(); toast('Undone');
+}
+
+// ---------- layout ----------
+function currentClass() { return state.override === 'auto' ? deviceClass() : state.override; }
+function ensureLayout(cls) {
+  if (!isSpatial(cls)) return null;
+  const plan = state.plan;
+  const before = JSON.stringify(plan.layouts[cls] || null);
+  if (!plan.layouts[cls] || !Object.keys(plan.layouts[cls]).length) plan.layouts[cls] = arrange(plan, cls === 'ultrawide' ? 'panorama' : 'full', cls).layout;
+  const layout = fillMissing(plan, cls);
+  if (JSON.stringify(layout) !== before) persist();
+  return layout;
+}
+const rectOf = id => state.plan.layouts[state.cls]?.[id];
+
+// ---------- render ----------
+function render() {
+  const focus = rememberFocus();
+  const plan = state.plan;
+  state.cls = currentClass();
+  const spatial = isSpatial(state.cls);
+  document.body.dataset.cls = state.cls;
+  document.body.dataset.mode = state.mode;
+  document.body.dataset.preview = state.override !== 'auto' && !spatial && deviceClass() !== state.cls ? state.cls : '';
+  const layout = ensureLayout(state.cls);
+  const ctx = { cls: state.cls, mode: state.mode, periods: state.periods, from: today() };
+  const frames = [...plan.frames].sort((a, b) => a.order - b.order);
+  worldEl.innerHTML = frames.map(f => renderFrame(f, plan, spatial ? layout[f.id] : null, ctx)).join('');
+  if (spatial) {
+    const b = bounds(Object.values(layout));
+    worldEl.style.width = b.x + b.w + 'px'; worldEl.style.height = b.y + b.h + 'px';
+  } else { worldEl.style.width = ''; worldEl.style.height = ''; }
+  stage.apply();
+  renderDock(); renderToolbar(); renderSaved();
+  restoreFocus(focus);
+}
+
+function rememberFocus() {
+  const a = document.activeElement;
+  if (!a || !worldEl.contains(a)) return null;
+  const card = a.closest('[data-item]'), fr = a.closest('[data-frame]');
+  return { item: a.matches('.fc-card') ? card?.dataset.item : null, frame: fr?.dataset.frame, act: a.dataset.act, horizon: a.dataset.horizon };
+}
+function restoreFocus(f) {
+  if (!f) return;
+  let el = null;
+  if (f.item) el = worldEl.querySelector(`.fc-card[data-item="${CSS.escape(f.item)}"]`);
+  if (!el && f.frame && f.act) el = worldEl.querySelector(`[data-frame="${CSS.escape(f.frame)}"] [data-act="${f.act}"]${f.horizon ? `[data-horizon="${f.horizon}"]` : ''}`);
+  el?.focus({ preventScroll: true });
+}
+
+function nextAction() {
+  const p = state.plan, st = stability(p);
+  if (!p.items.length && !p.accounts.length) return { label: 'Add your first cost', act: 'addItem', tier: 'must' };
+  if (st.proposed) return { label: `Review ${st.proposed} ${st.proposed === 1 ? 'suggestion' : 'suggestions'}`, act: 'review' };
+  if (!p.accounts.length) return { label: 'Add what’s in your accounts', act: 'addAccount' };
+  if (!p.items.some(i => i.tier === 'income')) return { label: 'Add your money in', act: 'addItem', tier: 'income' };
+  if (!st.stable && p.items.some(i => i.tier === 'cancel' && i.status === 'confirmed')) return { label: 'Look at what could stop', act: 'gotoTier', tier: 'cancel' };
+  return { label: 'Save a copy of your plan', act: 'export' };
+}
+function renderDock() {
+  const st = stability(state.plan), a = nextAction();
+  $('#dock').innerHTML = `
+    <span class="fc-dock__status">${st.stable ? `<span class="nb-status nb-status--done nb-status--sm" aria-hidden="true">${ICONS.check}</span>` : '<span class="nb-status nb-status--now nb-status--sm" aria-hidden="true"></span>'}
+      <span class="fc-dock__text">${esc(describeRunway(st.runway))}</span></span>
+    <button class="nb-button fc-dock__btn" data-act="${a.act}" ${a.tier ? `data-tier="${a.tier}"` : ''}>${esc(a.label)}</button>`;
+}
+function renderToolbar() {
+  $('#planname').textContent = state.plan.meta.name;
+  document.querySelectorAll('[data-act="mode"]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.value === state.mode)));
+  $('#undo').disabled = !state.history.length;
+}
+function renderSaved() { $('#saved').textContent = state.saved ? 'Saved on this device' : 'Not saved — this browser is blocking storage. Save a copy.'; }
+
+// ---------- stage ----------
+const stage = createStage({
+  stage: stageEl, world: worldEl,
+  spatial: () => isSpatial(state.cls),
+  editable: () => state.mode === 'plan',
+  onView: v => { $('#zoompct').textContent = Math.round(v.scale * 100) + '%'; },
+  getRect: id => ({ ...rectOf(id) }),
+  onFrameMove: (id, rect) => commit(p => {
+    const others = Object.entries(p.layouts[state.cls]).filter(([k]) => k !== id).map(([, r]) => r);
+    p.layouts[state.cls][id] = snapRect(rect, others);
+  }),
+  onFrameResize: (id, rect) => commit(p => { p.layouts[state.cls][id] = { ...rect, w: Math.round(rect.w / GRID) * GRID, h: Math.round(rect.h / GRID) * GRID }; }),
+  onCardDrop: (itemId, fromId, toId) => moveItem(itemId, fromId, toId),
+});
+/** Zoom to show everything. On open, fit the width and start at the top instead, so text stays readable on desktop. */
+function fitAll({ start = false } = {}) {
+  if (!isSpatial(state.cls)) return;
+  const layout = state.plan.layouts[state.cls] || {};
+  const visible = state.plan.frames.filter(f => layout[f.id]).map(f => ({ ...layout[f.id], h: f.collapsed ? 64 : layout[f.id].h }));
+  if (start && state.cls === 'desktop') stage.fit(bounds(visible), { max: 1, min: 0.6, widthOnly: true });
+  else stage.fit(bounds(visible), { max: 1 });
+}
+const fitStart = () => fitAll({ start: true });
+function gotoFrame(id, { flash } = {}) {
+  const el = document.getElementById('f-' + id);
+  if (!el) return;
+  if (isSpatial(state.cls)) stage.fit(rectOf(id), { max: 1, pad: 120 });
+  else el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (flash) { el.classList.add('is-flash'); setTimeout(() => el.classList.remove('is-flash'), 1400); }
+}
+
+function moveItem(itemId, fromId, toId) {
+  const p = state.plan, item = p.items.find(i => i.id === itemId);
+  const from = p.frames.find(f => f.id === fromId), to = p.frames.find(f => f.id === toId);
+  if (!item || !to) return;
+  if (to.kind === 'tier') {
+    if (item.tier === to.tier) return;
+    commit(pl => {
+      pl.items.find(i => i.id === itemId).tier = to.tier;
+      if (from?.kind === 'list') { const f = pl.frames.find(x => x.id === fromId); f.members = f.members.filter(m => m !== itemId); }
+    }, `Moved ${item.name} to ${tierById(to.tier).label}`);
+  } else if (to.kind === 'list') {
+    if (to.members.includes(itemId)) return;
+    commit(pl => {
+      pl.frames.find(x => x.id === toId).members.push(itemId);
+      if (from?.kind === 'list') { const f = pl.frames.find(x => x.id === fromId); f.members = f.members.filter(m => m !== itemId); }
+    }, `Added ${item.name} to ${frameTitle(to)}`);
+  }
+}
+
+// ---------- menus ----------
+let menuEl = null;
+function closeMenu() { if (!menuEl) return; const opener = menuEl._opener; menuEl.remove(); menuEl = null; opener?.setAttribute('aria-expanded', 'false'); opener?.focus(); }
+function openMenu(anchor, items) {
+  closeMenu();
+  menuEl = document.createElement('div');
+  menuEl.className = 'fc-menu'; menuEl.setAttribute('role', 'menu'); menuEl._opener = anchor;
+  menuEl.innerHTML = items.map((it, i) => it === '-' ? '<div class="fc-menu__sep" role="separator"></div>'
+    : it.heading ? `<div class="fc-menu__heading">${esc(it.heading)}</div>`
+    : `<button role="${it.checked != null ? 'menuitemradio' : 'menuitem'}" ${it.checked != null ? `aria-checked="${it.checked}"` : ''} class="fc-menu__item${it.danger ? ' fc-menu__item--danger' : ''}" data-i="${i}" ${it.disabled ? 'disabled' : ''}>
+        <span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}${it.kbd ? `<kbd>${esc(it.kbd)}</kbd>` : ''}</button>`).join('');
+  document.body.append(menuEl);
+  const r = anchor.getBoundingClientRect(), w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+  menuEl.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  menuEl.style.top = (r.bottom + 6 + h > innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
+  anchor.setAttribute('aria-expanded', 'true');
+  const buttons = [...menuEl.querySelectorAll('button:not(:disabled)')];
+  buttons[0]?.focus();
+  menuEl.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (!b) return; const it = items[+b.dataset.i]; closeMenu(); it.run(); });
+  menuEl.addEventListener('keydown', e => {
+    const i = buttons.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); buttons[(i + 1) % buttons.length].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); buttons[(i - 1 + buttons.length) % buttons.length].focus(); }
+    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(); }
+  });
+}
+document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target) && !menuEl._opener.contains(e.target)) closeMenu(); });
+
+function fileMenu(anchor) {
+  openMenu(anchor, [
+    { label: 'Save a copy…', hint: 'Download your plan as a file', kbd: '⌘S', run: exportPlan },
+    { label: 'Open a plan file…', kbd: '⌘O', run: () => $('#fileinput').click() },
+    { label: 'Bring in from your AI assistant…', run: assistantDialog },
+    '-',
+    { heading: 'Explore an example' },
+    ...SAMPLES.map(s => ({ label: s.name, hint: s.hint, run: () => loadSample(s) })),
+    '-',
+    { label: 'Rename plan…', run: renamePlanDialog },
+    { label: 'Start a new plan…', run: newPlanDialog },
+    { label: 'Delete everything on this device…', danger: true, run: deleteAllDialog },
+  ]);
+}
+function viewMenu(anchor) {
+  const spatial = isSpatial(state.cls);
+  openMenu(anchor, [
+    { heading: 'Arrange' },
+    ...Object.entries(TEMPLATES).map(([k, t]) => ({ label: t.label, hint: t.hint, run: () => applyTemplate(k) })),
+    '-',
+    { heading: 'Mode' },
+    { label: 'Plan', hint: 'Move, add and change things', checked: state.mode === 'plan', run: () => setMode('plan') },
+    { label: 'Review', hint: 'Read-only and calm', checked: state.mode === 'review', run: () => setMode('review') },
+    '-',
+    { heading: 'Layout for' },
+    ...[['auto', 'This screen (automatic)'], ['ultrawide', 'Ultrawide'], ['desktop', 'Desktop'], ['tablet', 'Tablet'], ['mobile', 'Phone']].map(([k, l]) => ({ label: l, checked: state.override === k, run: () => setOverride(k) })),
+    '-',
+    { label: 'Zoom to fit', disabled: !spatial, run: fitAll },
+  ]);
+}
+function addMenu(anchor) {
+  openMenu(anchor, [
+    { label: 'A cost or money in…', run: () => itemDialog(null) },
+    { label: 'An account…', run: () => accountDialog(null) },
+    { label: 'Something coming up…', run: () => eventDialog(null) },
+    '-',
+    { label: 'A list', hint: 'Group cards your own way', run: () => frameNameDialog(null, 'list') },
+    { label: 'A note', run: () => addFrame({ kind: 'note', title: 'Note' }) },
+    { label: 'A horizon board', hint: 'Weeks, months or years across', run: () => addFrame({ kind: 'board', horizon: 'five' }) },
+    '-',
+    { label: 'Suggestions from your AI assistant…', run: assistantDialog },
+  ]);
+}
+function frameMenu(anchor, id) {
+  const f = state.plan.frames.find(x => x.id === id), spatial = isSpatial(state.cls);
+  const sorted = [...state.plan.frames].sort((a, b) => a.order - b.order), idx = sorted.indexOf(f);
+  const orientable = ['tier', 'list', 'events'].includes(f.kind);
+  openMenu(anchor, [
+    ...(orientable ? [
+      { label: 'Run across', hint: 'Left to right', checked: f.orientation === 'horizontal', run: () => setOrientation(f, 'horizontal') },
+      { label: 'Run down', hint: 'Top to bottom', checked: f.orientation !== 'horizontal', run: () => setOrientation(f, 'vertical') },
+      '-'] : []),
+    { label: f.collapsed ? 'Expand' : 'Collapse', run: () => commit(p => { p.frames.find(x => x.id === id).collapsed = !f.collapsed; }) },
+    { label: 'Zoom to this', disabled: !spatial, run: () => gotoFrame(id) },
+    { label: 'Earlier in reading order', disabled: idx === 0, run: () => reorder(id, -1) },
+    { label: 'Later in reading order', disabled: idx === sorted.length - 1, run: () => reorder(id, 1) },
+    ...(['list', 'note', 'board', 'events'].includes(f.kind) ? [{ label: 'Rename…', run: () => frameNameDialog(f) }] : []),
+    ...(['list', 'note', 'board'].includes(f.kind) ? ['-', { label: 'Remove', danger: true, run: () => commit(p => { p.frames = p.frames.filter(x => x.id !== id); for (const l of Object.values(p.layouts)) delete l[id]; }, `Removed ${frameTitle(f)}. ⌘Z to undo.`) }] : []),
+  ]);
+}
+
+function setOrientation(f, o) {
+  commit(p => {
+    const fr = p.frames.find(x => x.id === f.id); fr.orientation = o;
+    const r = p.layouts[state.cls]?.[f.id];
+    if (r) { const s = defaultSize(fr, state.cls); Object.assign(r, { w: s.w, h: s.h }); }
+  });
+}
+function reorder(id, step) {
+  commit(p => {
+    const sorted = [...p.frames].sort((a, b) => a.order - b.order), i = sorted.findIndex(f => f.id === id), j = i + step;
+    if (j < 0 || j >= sorted.length) return;
+    [sorted[i], sorted[j]] = [sorted[j], sorted[i]];
+    sorted.forEach((f, k) => { f.order = k; });
+  });
+}
+function addFrame(raw) {
+  const f = cleanFrame({ ...raw, id: uid() }, state.plan.frames.length);
+  commit(p => { p.frames.push(f); });
+  requestAnimationFrame(() => gotoFrame(f.id, { flash: true }));
+  return f;
+}
+function applyTemplate(key) {
+  commit(p => {
+    const cls = isSpatial(state.cls) ? state.cls : 'desktop';
+    const { frames, layout } = arrange(p, key, cls);
+    p.frames = frames;
+    if (isSpatial(state.cls)) p.layouts[state.cls] = layout;
+  }, `Arranged: ${TEMPLATES[key].label}`);
+  requestAnimationFrame(fitStart);
+}
+function setMode(m) { state.mode = m; writePrefs(); render(); }
+function setOverride(k) { state.override = k; writePrefs(); render(); requestAnimationFrame(fitStart); }
+
+// ---------- dialogs ----------
+let closeDialog = null;
+function dialog(title, body, { wide = false } = {}) {
+  closeDialog?.();
+  const sheet = state.cls === 'mobile';
+  dialogEl.className = (sheet ? 'nb-sheet' : 'nb-dialog') + (wide ? ' fc-dialog--wide' : '');
+  dialogEl.innerHTML = `${sheet ? '<div class="nb-sheet__grip"></div>' : ''}
+    <div class="nb-dialog__head"><h2 class="nb-dialog__title" id="dialog-title">${esc(title)}</h2>
+    <button class="nb-icon-button" data-nb-close aria-label="Close">${ICONS.x}</button></div><div class="fc-dialog-body">${body}</div>`;
+  const close = overlay(dialogEl, { onClose: () => { if (closeDialog === close) closeDialog = null; dialogEl.innerHTML = ''; } });
+  closeDialog = close;
+  // Listeners go on this dialog's own body, so they disappear with it and never fire in a later dialog.
+  close.body = dialogEl.querySelector('.fc-dialog-body');
+  return close;
+}
+const field = (label, input, hint = '') => `<label class="nb-field"><span class="nb-field__label">${label}</span>${input}${hint ? `<span class="nb-field__hint">${hint}</span>` : ''}</label>`;
+const moneyField = (name, value, label) => `<div class="nb-field"><label class="nb-field__label" for="f-${name}">${label}</label>
+  <div class="nb-money"><span class="nb-money__unit">£</span><input class="nb-money__input" id="f-${name}" name="${name}" inputmode="decimal" autocomplete="off" value="${value ? esc(value) : ''}" placeholder="0"></div>
+  <span class="nb-field__words" data-words-for="${name}" aria-live="polite"></span></div>`;
+function wireWords(form) {
+  form.querySelectorAll('.nb-money__input').forEach(inp => {
+    const out = form.querySelector(`[data-words-for="${inp.name}"]`);
+    const upd = () => { const n = Number(inp.value.replace(/[£,\s]/g, '')); out.textContent = inp.value && Number.isFinite(n) ? amountWords(n) : ''; inp.setAttribute('aria-invalid', String(!!inp.value && !Number.isFinite(n))); };
+    inp.addEventListener('input', upd); upd();
+  });
+}
+const lists = () => state.plan.frames.filter(f => f.kind === 'list');
+const sentence = s => (s ? (/[.!?]$/.test(s.trim()) ? s.trim() : s.trim() + '.') : '');
+
+function itemDialog(item, defaults = {}) {
+  const isNew = !item;
+  const it = item || cleanItem({ tier: defaults.tier || 'must', frequency: 'monthly', name: '' });
+  const memberOf = new Set(lists().filter(l => l.members.includes(it.id)).map(l => l.id));
+  const close = dialog(isNew ? 'Add a cost or money in' : it.name, `
+    <form class="nb-stack fc-form" id="itemform" novalidate>
+      ${isNew ? `<div class="fc-presets" role="group" aria-label="Common things">${PRESETS.map((p, i) => `<button type="button" class="nb-chip nb-chip--sm" data-preset="${i}">${esc(p.name)}</button>`).join('')}</div>` : ''}
+      ${it.status === 'proposed' ? `<div class="nb-note"><span class="nb-status nb-status--later nb-status--sm" aria-hidden="true">?</span><p><strong>Suggested${it.source !== 'manual' ? ' · ' + esc(SOURCES[it.source]) : ''}.</strong> ${esc(sentence(it.reason) || 'Check the details, then confirm.')} It won’t count until you confirm it.</p></div>` : ''}
+      ${field('Name', `<input class="nb-input" name="name" value="${esc(isNew ? '' : it.name)}" required autocomplete="off" data-nb-autofocus>`)}
+      ${moneyField('amount', it.amount || '', 'Amount')}
+      ${field('How often', `<select class="nb-select" name="frequency">${Object.entries(FREQUENCIES).map(([k, f]) => `<option value="${k}" ${k === it.frequency ? 'selected' : ''}>${k === 'once' ? 'Just once' : f.label[0].toUpperCase() + f.label.slice(1)}</option>`).join('')}</select>`)}
+      ${field('Next payment', `<input class="nb-input" type="date" name="nextDate" value="${esc(it.nextDate || '')}">`, 'Optional. Lets the weekly view show the right week.')}
+      <fieldset class="fc-fieldset"><legend class="nb-field__label">Where it goes</legend>
+        <ul class="nb-choices">${TIERS.map(t => `<li><label class="nb-choice"><input type="radio" name="tier" value="${t.id}" ${t.id === it.tier ? 'checked' : ''}><span class="nb-choice__text"><strong>${esc(t.label)}</strong><small>${esc(t.hint)}</small></span></label></li>`).join('')}</ul>
+      </fieldset>
+      ${lists().length ? `<fieldset class="fc-fieldset"><legend class="nb-field__label">Also in your lists</legend>
+        <ul class="nb-choices">${lists().map(l => `<li><label class="nb-choice"><input type="checkbox" name="list" value="${esc(l.id)}" ${memberOf.has(l.id) ? 'checked' : ''}><span class="nb-choice__text"><strong>${esc(frameTitle(l))}</strong></span></label></li>`).join('')}</ul></fieldset>` : ''}
+      <details class="nb-disclosure"><summary>Start and end dates, notes</summary>
+        <div class="nb-stack">
+          ${field('Starts', `<input class="nb-input" type="date" name="startDate" value="${esc(it.startDate || '')}">`, 'If it hasn’t started yet, like a new tenancy.')}
+          ${field('Ends', `<input class="nb-input" type="date" name="endDate" value="${esc(it.endDate || '')}">`, 'For example, when maintenance or a loan stops.')}
+          ${field('Notes', `<textarea class="nb-textarea" name="notes" rows="3">${esc(it.notes || '')}</textarea>`)}
+        </div></details>
+      ${!isNew && it.tier !== 'income' && it.status === 'confirmed' ? `<details class="nb-disclosure"><summary>Cancelling this</summary>
+        <div class="nb-stack fc-small">
+          <p>Check for a notice period or a minimum term first. Cancel with the company directly, in writing or email if you can, and keep the confirmation.</p>
+          <p>For card subscriptions you can also ask your bank to stop future payments. Direct debits can be cancelled in your banking app.</p>
+          <p>${it.nextDate ? `Then watch for the next payment, due around ${esc(it.nextDate)}.` : 'Then check your next statement to make sure it has stopped.'}</p>
+          <button type="button" class="nb-button nb-button--secondary" data-do="cancelled">I’ve cancelled this</button>
+        </div></details>` : ''}
+      <p class="nb-field__error" id="itemerror" role="alert" hidden></p>
+      <div class="nb-dialog__actions">
+        ${it.status === 'proposed' ? '<button type="submit" class="nb-button" data-do="confirm">Confirm</button>' : `<button type="submit" class="nb-button">${isNew ? 'Add' : 'Save'}</button>`}
+        ${!isNew ? `<button type="button" class="nb-text-button nb-text-button--danger" data-do="delete">${it.status === 'proposed' ? 'Not right — remove' : 'Delete'}</button>` : ''}
+        ${it.status === 'cancelled' ? '<button type="button" class="nb-text-button" data-do="restore">It’s still going out</button>' : ''}
+      </div>
+    </form>`);
+  const form = $('#itemform');
+  wireWords(form);
+  form.addEventListener('click', e => {
+    const pre = e.target.closest('[data-preset]');
+    if (pre) {
+      const p = PRESETS[+pre.dataset.preset];
+      form.name.value = p.name; form.frequency.value = p.frequency;
+      form.querySelector(`input[name="tier"][value="${p.tier}"]`).checked = true;
+      form.amount.focus();
+      return;
+    }
+    const act = e.target.closest('[data-do]')?.dataset.do;
+    if (act === 'delete') { close(); commit(pl => { pl.items = pl.items.filter(i => i.id !== it.id); pl.frames.forEach(f => { if (f.members) f.members = f.members.filter(m => m !== it.id); }); }, `Removed ${it.name}. ⌘Z to undo.`); }
+    if (act === 'cancelled') { close(); commit(pl => { pl.items.find(i => i.id === it.id).status = 'cancelled'; }, `Marked ${it.name} as cancelled`); }
+    if (act === 'restore') { close(); commit(pl => { pl.items.find(i => i.id === it.id).status = 'confirmed'; }); }
+  });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const name = String(fd.get('name') || '').trim(), amount = Number(String(fd.get('amount')).replace(/[£,\s]/g, ''));
+    const err = $('#itemerror');
+    if (!name) { err.textContent = 'Give it a name, like “Rent”.'; err.hidden = false; form.name.focus(); return; }
+    if (!Number.isFinite(amount) || amount <= 0) { err.textContent = 'Add the amount in pounds, like 950 or 12.99.'; err.hidden = false; form.amount.focus(); return; }
+    const next = cleanItem({ ...it, name, amount, frequency: fd.get('frequency'), tier: fd.get('tier'), nextDate: fd.get('nextDate'), startDate: fd.get('startDate'), endDate: fd.get('endDate'), notes: fd.get('notes'),
+      status: e.submitter?.dataset.do === 'confirm' ? 'confirmed' : it.status });
+    const chosen = new Set(fd.getAll('list'));
+    close();
+    commit(pl => {
+      const i = pl.items.findIndex(x => x.id === it.id);
+      if (i >= 0) pl.items[i] = next; else pl.items.push(next);
+      for (const l of pl.frames.filter(f => f.kind === 'list')) {
+        const has = l.members.includes(next.id);
+        if (chosen.has(l.id) && !has) l.members.push(next.id);
+        if (!chosen.has(l.id) && has) l.members = l.members.filter(m => m !== next.id);
+      }
+    }, isNew ? `Added ${next.name} to ${tierById(next.tier).label}` : 'Saved');
+  });
+}
+
+function accountDialog(acc) {
+  const isNew = !acc;
+  const a = acc || cleanAccount({ name: '', type: 'current' });
+  const close = dialog(isNew ? 'Add an account' : a.name, `
+    <form class="nb-stack fc-form" id="accform" novalidate>
+      ${a.status === 'proposed' ? `<div class="nb-note"><span class="nb-status nb-status--later nb-status--sm" aria-hidden="true">?</span><p><strong>Suggested.</strong> Check the balance, then confirm.</p></div>` : ''}
+      ${field('Name', `<input class="nb-input" name="name" value="${esc(a.name)}" placeholder="e.g. Everyday account" autocomplete="off" data-nb-autofocus>`)}
+      ${field('Type', `<select class="nb-select" name="type">${Object.entries(ACCOUNT_TYPES).map(([k, l]) => `<option value="${k}" ${k === a.type ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
+      ${moneyField('balance', a.balance || '', 'Balance <small>(for cards and loans, what you owe)</small>')}
+      <label class="nb-choice"><input type="checkbox" name="liquid" ${a.liquid ? 'checked' : ''}><span class="nb-choice__text"><strong>Count this as money available</strong><small>Untick for savings you can’t reach, like a fixed-term bond.</small></span></label>
+      <div class="nb-privacy">${ICONS.lock}<p>Only stored in this browser. Finance Canvas never connects to your bank and can’t move money.</p></div>
+      <div class="nb-dialog__actions">
+        <button type="submit" class="nb-button">${a.status === 'proposed' ? 'Confirm' : isNew ? 'Add' : 'Save'}</button>
+        ${!isNew ? '<button type="button" class="nb-text-button nb-text-button--danger" data-do="delete">Remove</button>' : ''}
+      </div>
+    </form>`);
+  const form = $('#accform');
+  wireWords(form);
+  form.addEventListener('click', e => { if (e.target.closest('[data-do="delete"]')) { close(); commit(p => { p.accounts = p.accounts.filter(x => x.id !== a.id); }, 'Removed. ⌘Z to undo.'); } });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const next = cleanAccount({ ...a, name: fd.get('name'), type: fd.get('type'), balance: fd.get('balance'), liquid: !!fd.get('liquid'), status: 'confirmed', asOf: today() });
+    close();
+    commit(p => { const i = p.accounts.findIndex(x => x.id === a.id); if (i >= 0) p.accounts[i] = next; else p.accounts.push(next); }, isNew ? 'Account added' : 'Saved');
+  });
+}
+
+function eventDialog(ev) {
+  const isNew = !ev;
+  const e0 = ev || cleanEvent({ name: '', direction: 'out' });
+  const close = dialog(isNew ? 'Something coming up' : e0.name, `
+    <form class="nb-stack fc-form" id="evform" novalidate>
+      <p class="nb-small">A one-off change on a date: a settlement, a deposit, a final bill, a bonus.</p>
+      ${field('What is it?', `<input class="nb-input" name="name" value="${esc(e0.name)}" autocomplete="off" data-nb-autofocus>`)}
+      ${field('When', `<input class="nb-input" type="date" name="date" value="${esc(e0.date)}">`)}
+      <fieldset class="fc-fieldset"><legend class="nb-field__label">Money</legend>
+        <div class="nb-segmented" role="radiogroup">${[['in', 'Coming in'], ['out', 'Going out']].map(([k, l]) => `<label class="fc-seg-radio"><input type="radio" name="direction" value="${k}" ${e0.direction === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+      </fieldset>
+      ${moneyField('amount', e0.amount || '', 'Amount')}
+      <div class="nb-dialog__actions">
+        <button type="submit" class="nb-button">${e0.status === 'proposed' ? 'Confirm' : isNew ? 'Add' : 'Save'}</button>
+        ${!isNew ? '<button type="button" class="nb-text-button nb-text-button--danger" data-do="delete">Remove</button>' : ''}
+      </div>
+    </form>`);
+  const form = $('#evform');
+  wireWords(form);
+  form.addEventListener('click', e => { if (e.target.closest('[data-do="delete"]')) { close(); commit(p => { p.events = p.events.filter(x => x.id !== e0.id); }, 'Removed. ⌘Z to undo.'); } });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const next = cleanEvent({ ...e0, name: fd.get('name'), date: fd.get('date'), direction: fd.get('direction'), amount: fd.get('amount'), status: 'confirmed' });
+    close();
+    commit(p => { const i = p.events.findIndex(x => x.id === e0.id); if (i >= 0) p.events[i] = next; else p.events.push(next); }, isNew ? 'Added' : 'Saved');
+  });
+}
+
+function frameNameDialog(f, kind) {
+  const close = dialog(f ? 'Rename' : 'New list', `
+    <form class="nb-stack" id="nameform">${field('Name', `<input class="nb-input" name="title" value="${esc(f ? frameTitle(f) : '')}" placeholder="${kind === 'list' ? 'e.g. Ask the solicitor' : ''}" data-nb-autofocus>`)}
+    <div class="nb-dialog__actions"><button class="nb-button">${f ? 'Save' : 'Create list'}</button></div></form>`);
+  $('#nameform').addEventListener('submit', e => {
+    e.preventDefault();
+    const title = new FormData(e.target).get('title').trim();
+    close();
+    if (f) commit(p => { p.frames.find(x => x.id === f.id).title = title.slice(0, 80); });
+    else addFrame({ kind: 'list', title: title || 'My list', orientation: 'vertical' });
+  });
+}
+
+function renamePlanDialog() {
+  const close = dialog('Rename plan', `<form class="nb-stack" id="pform">${field('Name', `<input class="nb-input" name="name" value="${esc(state.plan.meta.name)}" data-nb-autofocus>`)}
+    <div class="nb-dialog__actions"><button class="nb-button">Save</button></div></form>`);
+  $('#pform').addEventListener('submit', e => { e.preventDefault(); const n = new FormData(e.target).get('name').trim(); close(); commit(p => { p.meta.name = n.slice(0, 120) || 'My plan'; }); });
+}
+
+function reviewDialog() {
+  const p = state.plan;
+  const rows = [
+    ...p.accounts.filter(a => a.status === 'proposed').map(a => ({ kind: 'accounts', id: a.id, title: a.name, sub: `${ACCOUNT_TYPES[a.type]} · ${money(a.balance)}` })),
+    ...p.items.filter(i => i.status === 'proposed').map(i => ({ kind: 'items', id: i.id, title: i.name, sub: `${money(i.amount)} ${per(i.frequency)} · ${tierById(i.tier).label}${i.reason ? ' · ' + i.reason : ''}` })),
+    ...p.events.filter(e => e.status === 'proposed').map(e => ({ kind: 'events', id: e.id, title: e.name, sub: `${e.date} · ${e.direction === 'in' ? '+' : '−'}${money(e.amount)}` })),
+  ];
+  if (!rows.length) { toast('Nothing waiting for review'); return; }
+  const close = dialog('Review suggestions', `
+    <form class="nb-stack" id="revform">
+      <p class="nb-small">These came from ${rows.length === 1 ? 'a suggestion' : 'suggestions'}, not from you. Untick anything that looks wrong. You can change tiers on the canvas afterwards.</p>
+      <ul class="nb-choices fc-review">${rows.map(r => `<li><label class="nb-choice"><input type="checkbox" name="pick" value="${r.kind}:${esc(r.id)}" checked><span class="nb-choice__text"><strong>${esc(r.title)}</strong><small>${esc(r.sub)}</small></span></label></li>`).join('')}</ul>
+      <div class="nb-dialog__actions">
+        <button class="nb-button" data-do="confirm">Confirm ticked</button>
+        <button type="button" class="nb-button nb-button--secondary" data-do="later">Decide later</button>
+        <button type="button" class="nb-text-button nb-text-button--danger" data-do="remove">Remove ticked</button>
+      </div>
+    </form>`, { wide: true });
+  const form = $('#revform');
+  const picked = () => new FormData(form).getAll('pick').map(v => v.split(':'));
+  const apply = fn => commit(pl => { for (const [k, id] of picked()) fn(pl, k, id); });
+  form.addEventListener('submit', e => { e.preventDefault(); const n = picked().length; close(); apply((pl, k, id) => { pl[k].find(x => x.id === id).status = 'confirmed'; }); toast(`Confirmed ${n}`); });
+  form.addEventListener('click', e => {
+    const act = e.target.closest('[data-do]')?.dataset.do;
+    if (act === 'later') close();
+    if (act === 'remove') { const n = picked().length; close(); apply((pl, k, id) => { pl[k] = pl[k].filter(x => x.id !== id); }); toast(`Removed ${n}. ⌘Z to undo.`); }
+  });
+}
+
+function assistantDialog() {
+  const close = dialog('Bring in from your AI assistant', `
+    <div class="nb-stack">
+      <ol class="fc-steps">
+        <li><strong>Open your AI assistant</strong> with a finance connector switched on, for example Claude with Era Context.</li>
+        <li><strong>Copy this message and send it.</strong> It asks your assistant to read your accounts and reply with suggestions in a format this page understands.
+          <textarea class="nb-textarea nb-textarea--mono fc-prompt" readonly rows="6" aria-label="Message for your assistant">${esc(ASSISTANT_PROMPT)}</textarea>
+          <button class="nb-button nb-button--secondary" data-do="copy">Copy message</button></li>
+        <li><strong>Paste its reply here.</strong> The whole reply is fine; we’ll find the JSON in it.
+          <textarea class="nb-textarea nb-textarea--mono" id="pastebox" rows="6" placeholder='{"format": "finance-canvas-proposal", …}' aria-label="Your assistant’s reply"></textarea></li>
+      </ol>
+      <p class="nb-field__error" id="pasteerror" role="alert" hidden></p>
+      <div class="nb-privacy">${ICONS.lock}<p>Your assistant reads your bank data with its own connector, under its own terms. Only what you paste here reaches this page, and it stays in this browser. Suggestions don’t count until you confirm them.</p></div>
+      <div class="nb-dialog__actions"><button class="nb-button" data-do="paste">Add suggestions</button></div>
+    </div>`, { wide: true });
+  close.body.addEventListener('click', async function onClick(e) {
+    const act = e.target.closest('[data-do]')?.dataset.do;
+    if (!act) return;
+    if (act === 'copy') { toast((await copy(ASSISTANT_PROMPT)) ? 'Message copied' : 'Couldn’t copy — select the text instead'); }
+    if (act === 'paste') {
+      const text = $('#pastebox').value;
+      try { const raw = parseLoose(text); close.body.removeEventListener('click', onClick); close(); incoming(raw, 'assistant'); }
+      catch (err) { const el = $('#pasteerror'); el.textContent = err.message; el.hidden = false; }
+    }
+  });
+}
+
+/** Pull a JSON object out of pasted text: a bare object, or the first ```json block in an assistant's reply. */
+function parseLoose(text) {
+  const t = String(text || '').trim();
+  if (!t) throw new Error('Paste your assistant’s reply first.');
+  const block = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const candidate = block ? block[1] : t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
+  try { return JSON.parse(candidate); } catch { throw new Error('We couldn’t read that. Ask your assistant to reply with just the JSON block, then paste it again.'); }
+}
+
+function incoming(raw, via) {
+  let kind;
+  try { kind = detect(raw); } catch (e) { toast(e.message, 4000); return; }
+  if (kind === 'proposal') {
+    const res = mergeProposal(state.plan, raw);
+    commit(p => { Object.assign(p, res.plan); });
+    const parts = [res.added && `${res.added} new`, res.updated && `${res.updated} updated`, res.skipped && `${res.skipped} already in your plan`].filter(Boolean).join(', ');
+    toast(`Suggestions: ${parts || 'nothing new'}`, 3500);
+    if (res.added || res.updated) setTimeout(reviewDialog, 400);
+    return;
+  }
+  let plan;
+  try { plan = normalisePlan(raw); } catch (e) { toast(e.message, 4000); return; }
+  const empty = !state.plan.items.length && !state.plan.accounts.length && !state.plan.events.length;
+  if (empty || via === 'sample-confirmed') { replacePlan(plan); return; }
+  const close = dialog('Open this plan?', `
+    <div class="nb-stack"><p>“${esc(plan.meta.name)}” will replace the plan on this device. Save a copy of your current plan first if you want to keep it.</p>
+    <div class="nb-dialog__actions"><button class="nb-button" data-do="open">Open it</button><button class="nb-button nb-button--secondary" data-do="save">Save a copy first</button></div></div>`);
+  close.body.addEventListener('click', function onClick(e) {
+    const act = e.target.closest('[data-do]')?.dataset.do;
+    if (act === 'save') exportPlan();
+    if (act === 'open') { close.body.removeEventListener('click', onClick); close(); replacePlan(plan); }
+  });
+}
+function replacePlan(plan) {
+  state.history.push(JSON.stringify(state.plan));
+  state.plan = plan; state.periods = {};
+  persist(); render(); requestAnimationFrame(fitStart);
+  toast(`Opened ${plan.meta.name}`);
+}
+
+async function loadSample(s) {
+  try {
+    const res = await fetch(s.file);
+    if (!res.ok) throw new Error();
+    incoming(await res.json(), 'sample');
+  } catch { toast('Couldn’t load the example. If you opened this file directly, run it from a local server.', 4000); }
+}
+
+function newPlanDialog() {
+  const close = dialog('Start a new plan?', `<div class="nb-stack"><p>This clears the plan on this device. Save a copy first if you want to keep it.</p>
+    <div class="nb-dialog__actions"><button class="nb-button" data-do="new">Start fresh</button><button class="nb-button nb-button--secondary" data-do="save">Save a copy first</button></div></div>`);
+  close.body.addEventListener('click', function onClick(e) {
+    const act = e.target.closest('[data-do]')?.dataset.do;
+    if (act === 'save') exportPlan();
+    if (act === 'new') { close.body.removeEventListener('click', onClick); close(); startBlank(); }
+  });
+}
+function startBlank() {
+  const plan = createPlan();
+  const { frames, layout } = arrange(plan, 'emergency', isSpatial(state.cls) ? state.cls : 'desktop');
+  plan.frames = frames;
+  if (isSpatial(state.cls)) plan.layouts[state.cls] = layout;
+  replacePlan(plan);
+}
+
+function deleteAllDialog() {
+  dialog('Delete everything on this device', `<div class="nb-stack">
+    <p>This removes your plan from this browser. It can’t be undone. Any copies you’ve saved as files are not affected.</p>
+    <button class="nb-button fc-hold" data-hold="delete"><span>Press and hold to delete</span></button>
+    <p class="nb-small">Holding stops this happening by accident.</p></div>`);
+}
+onHold(dialogEl, '[data-hold="delete"]', () => {
+  try { localStorage.removeItem(KEY); } catch { /* nothing stored */ }
+  state.history = [];
+  closeDialog?.();
+  state.plan = createPlan(); persist(); render();
+  toast('Deleted from this device');
+  setTimeout(welcomeDialog, 600);
+}, 1200);
+
+function searchDialog() {
+  const close = dialog('Find', `<div class="nb-stack">
+    <input class="nb-input" id="q" placeholder="A payee, a list, a tier…" autocomplete="off" aria-label="Search" data-nb-autofocus>
+    <ul class="fc-results" id="results" role="listbox" aria-label="Results"></ul></div>`);
+  const q = $('#q'), out = $('#results');
+  const all = () => [
+    ...state.plan.frames.map(f => ({ type: 'frame', id: f.id, label: frameTitle(f), sub: 'Frame' })),
+    ...state.plan.items.map(i => ({ type: 'item', id: i.id, label: i.name, sub: `${money(i.amount)} ${per(i.frequency)} · ${tierById(i.tier).label}` })),
+    ...state.plan.events.map(e => ({ type: 'event', id: e.id, label: e.name, sub: `Coming up · ${e.date}` })),
+  ];
+  let results = [];
+  const draw = () => {
+    const s = q.value.trim().toLowerCase();
+    results = all().filter(r => !s || r.label.toLowerCase().includes(s)).slice(0, 30);
+    out.innerHTML = results.map((r, i) => `<li><button class="fc-result" data-r="${i}"><span>${esc(r.label)}</span><small>${esc(r.sub)}</small></button></li>`).join('') || '<li class="nb-small">Nothing found.</li>';
+  };
+  const go = r => {
+    close();
+    if (r.type === 'frame') return gotoFrame(r.id, { flash: true });
+    const fid = r.type === 'event' ? state.plan.frames.find(f => f.kind === 'events')?.id
+      : (() => { const it = state.plan.items.find(i => i.id === r.id); return state.plan.frames.find(f => f.kind === 'tier' && f.tier === it.tier)?.id; })();
+    if (fid) {
+      if (state.plan.frames.find(f => f.id === fid).collapsed) commit(p => { p.frames.find(f => f.id === fid).collapsed = false; });
+      gotoFrame(fid);
+      requestAnimationFrame(() => { const el = worldEl.querySelector(`[data-${r.type}="${CSS.escape(r.id)}"]`); el?.classList.add('is-flash'); el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'nearest' }); setTimeout(() => el?.classList.remove('is-flash'), 1400); });
+    }
+  };
+  q.addEventListener('input', draw);
+  q.addEventListener('keydown', e => { if (e.key === 'Enter' && results[0]) go(results[0]); });
+  out.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) go(results[+b.dataset.r]); });
+  draw();
+}
+
+function welcomeDialog() {
+  const close = dialog('Let’s take this one step at a time', `
+    <div class="nb-stack">
+      <p class="nb-lead">Finance Canvas helps you see what has to be paid, how long your money lasts, and what can stop, then plan further ahead when you’re ready.</p>
+      <ul class="nb-choices fc-welcome">
+        <li><button class="nb-choice fc-choice-btn" data-do="blank" data-nb-autofocus><span class="nb-choice__text"><strong>Start with a blank plan</strong><small>Add a few things you know. You don’t need everything.</small></span></button></li>
+        <li><button class="nb-choice fc-choice-btn" data-do="assistant"><span class="nb-choice__text"><strong>Bring it in from your AI assistant</strong><small>If you use Claude with a finance connector like Era.</small></span></button></li>
+        <li><button class="nb-choice fc-choice-btn" data-do="open"><span class="nb-choice__text"><strong>Open a plan file</strong><small>One you saved before.</small></span></button></li>
+      </ul>
+      <h3 class="fc-subhead">Or look around an example</h3>
+      <div class="fc-presets">${SAMPLES.map((s, i) => `<button class="nb-chip nb-chip--sm" data-sample="${i}" title="${esc(s.hint)}">${esc(s.name)}: ${esc(s.hint.split(',')[0].toLowerCase())}</button>`).join('')}</div>
+      <div class="nb-privacy">${ICONS.lock}<p>Everything stays in this browser, on this device. Nothing is sent anywhere. Use <strong>Save a copy</strong> to keep a file of your plan or move it to another device. The <strong>Leave</strong> button at the top takes you away from this page quickly.</p></div>
+    </div>`, { wide: true });
+  close.body.addEventListener('click', function onClick(e) {
+    const act = e.target.closest('[data-do]')?.dataset.do, sample = e.target.closest('[data-sample]')?.dataset.sample;
+    if (!act && sample == null) return;
+    close.body.removeEventListener('click', onClick);
+    close();
+    if (act === 'blank') { startBlank(); setTimeout(() => itemDialog(null, { tier: 'must' }), 300); }
+    if (act === 'assistant') { startBlank(); setTimeout(assistantDialog, 300); }
+    if (act === 'open') $('#fileinput').click();
+    if (sample != null) loadSample(SAMPLES[+sample]);
+  });
+}
+
+// ---------- import / export ----------
+async function exportPlan() {
+  const name = `${state.plan.meta.name.replace(/[^\w-]+/g, '-').toLowerCase() || 'plan'}-${today()}.json`;
+  const blob = new Blob([JSON.stringify(state.plan, null, 2)], { type: 'application/json' });
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'Finance Canvas plan', accept: { 'application/json': ['.json'] } }] });
+      const w = await h.createWritable(); await w.write(blob); await w.close();
+      toast('Saved a copy'); return;
+    } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('Saved a copy to your downloads');
+}
+async function readFile(file) {
+  if (!file) return;
+  if (file.size > 5e6) { toast('That file is too big to be a plan.'); return; }
+  try { incoming(parseLoose(await file.text()), 'file'); } catch (e) { toast(e.message, 4000); }
+}
+$('#fileinput').addEventListener('change', e => { readFile(e.target.files[0]); e.target.value = ''; });
+window.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('is-file-over'); } });
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('is-file-over'); });
+window.addEventListener('drop', e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); document.body.classList.remove('is-file-over'); readFile(e.dataTransfer.files[0]); });
+
+// ---------- events ----------
+function leave() {
+  try { document.body.innerHTML = ''; } catch { /* leaving anyway */ }
+  location.replace('https://www.bbc.co.uk/weather');
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]');
+  const cardEl = e.target.closest('.fc-card');
+  if (!t && cardEl && worldEl.contains(cardEl) && !cardEl.classList.contains('just-dragged')) return openCard(cardEl);
+  const chip = e.target.closest('.fc-chip[data-item]');
+  if (!t && chip) return itemDialog(state.plan.items.find(i => i.id === chip.dataset.item));
+  if (!t) return;
+  const act = t.dataset.act, frameId = t.closest('[data-frame]')?.dataset.frame;
+  switch (act) {
+    case 'file': return fileMenu(t);
+    case 'view': return viewMenu(t);
+    case 'add': return addMenu(t);
+    case 'search': return searchDialog();
+    case 'undo': return undo();
+    case 'leave': return leave();
+    case 'mode': return setMode(t.dataset.value);
+    case 'zoomIn': return stage.zoomBy(1.25);
+    case 'zoomOut': return stage.zoomBy(0.8);
+    case 'zoomFit': return fitAll();
+    case 'frameMenu': return frameMenu(t, frameId);
+    case 'addItem': {
+      const fr = state.plan.frames.find(f => f.id === frameId);
+      return itemDialog(null, { tier: t.dataset.tier || fr?.tier || 'must' });
+    }
+    case 'addAccount': return accountDialog(null);
+    case 'editAccount': return accountDialog(state.plan.accounts.find(a => a.id === t.dataset.account));
+    case 'addEvent': return eventDialog(null);
+    case 'review': return reviewDialog();
+    case 'export': return exportPlan();
+    case 'gotoTier': { const f = state.plan.frames.find(x => x.kind === 'tier' && x.tier === t.dataset.tier); if (f) gotoFrame(f.id, { flash: true }); return; }
+    case 'horizon': return commit(p => { p.frames.find(f => f.id === frameId).horizon = t.dataset.horizon; const r = p.layouts[state.cls]?.[frameId]; if (r) r.w = Math.max(r.w, defaultSize({ kind: 'board', horizon: t.dataset.horizon }, state.cls).w); });
+    case 'period': state.periods[frameId] = (state.periods[frameId] || 0) + Number(t.dataset.step); return render();
+    case 'confirm': case 'dismiss': {
+      const c = t.closest('[data-item], [data-event]');
+      const coll = c.dataset.item ? 'items' : 'events', id = c.dataset.item || c.dataset.event;
+      const thing = state.plan[coll].find(x => x.id === id);
+      return act === 'confirm'
+        ? commit(p => { p[coll].find(x => x.id === id).status = 'confirmed'; }, `Confirmed ${thing.name}`)
+        : commit(p => { p[coll] = p[coll].filter(x => x.id !== id); }, `Removed ${thing.name}. ⌘Z to undo.`);
+    }
+  }
+});
+function openCard(el) {
+  if (el.dataset.item) itemDialog(state.plan.items.find(i => i.id === el.dataset.item));
+  else if (el.dataset.event) eventDialog(state.plan.events.find(x => x.id === el.dataset.event));
+}
+
+worldEl.addEventListener('keydown', e => {
+  const cardEl = e.target.closest('.fc-card');
+  if (cardEl && e.target === cardEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openCard(cardEl); return; }
+  const grip = e.target.closest('.fc-grip');
+  if (!grip || !e.key.startsWith('Arrow')) return;
+  e.preventDefault();
+  const id = grip.closest('[data-frame]').dataset.frame;
+  if (!isSpatial(state.cls)) { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') reorder(id, e.key === 'ArrowUp' ? -1 : 1); return; }
+  const step = e.shiftKey ? 64 : GRID, d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+  commit(p => { const r = p.layouts[state.cls][id]; r.x += d[0]; r.y += d[1]; });
+});
+
+let noteTimer;
+worldEl.addEventListener('input', e => {
+  const id = e.target.dataset.note;
+  if (!id) return;
+  state.plan.frames.find(f => f.id === id).body = e.target.value.slice(0, 5000);
+  clearTimeout(noteTimer); noteTimer = setTimeout(persist, 400);
+});
+
+window.addEventListener('keydown', e => {
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); searchDialog(); }
+  else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); exportPlan(); }
+  else if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); $('#fileinput').click(); }
+  else if (mod && e.key.toLowerCase() === 'z' && !e.target.closest('input, textarea')) { e.preventDefault(); undo(); }
+});
+
+let lastCls = null;
+window.addEventListener('resize', () => {
+  const cls = currentClass();
+  if (cls !== lastCls) { lastCls = cls; render(); requestAnimationFrame(fitStart); }
+});
+
+// ---------- start ----------
+$('#brandmark').innerHTML = mark(24);
+const prefs = readPrefs();
+state.mode = prefs.mode === 'review' ? 'review' : 'plan';
+state.override = ['auto', 'ultrawide', 'desktop', 'tablet', 'mobile'].includes(prefs.override) ? prefs.override : 'auto';
+const stored = loadStored();
+state.plan = stored || createPlan();
+lastCls = currentClass();
+render();
+requestAnimationFrame(fitStart);
+if (!stored) welcomeDialog();
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -1,0 +1,372 @@
+{
+  "format": "finance-canvas",
+  "version": 1,
+  "meta": {
+    "name": "Sam — separating",
+    "createdAt": "2026-12-05T10:00:00Z",
+    "updatedAt": "2026-12-05T10:00:00Z"
+  },
+  "settings": {
+    "inflation": 0.025
+  },
+  "accounts": [
+    {
+      "id": "a-22",
+      "name": "Everyday account",
+      "type": "current",
+      "balance": 1240.2,
+      "status": "confirmed",
+      "source": "sample",
+      "asOf": "2026-12-05"
+    },
+    {
+      "id": "a-24",
+      "name": "Credit card",
+      "type": "credit",
+      "balance": 420,
+      "status": "confirmed",
+      "source": "sample",
+      "asOf": "2026-12-05"
+    },
+    {
+      "id": "a-25",
+      "name": "Joint account",
+      "type": "current",
+      "balance": 650,
+      "status": "proposed",
+      "source": "assistant",
+      "asOf": "2026-12-05",
+      "liquid": false
+    }
+  ],
+  "items": [
+    {
+      "id": "i-1",
+      "name": "Rent",
+      "amount": 925,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2027-01-01",
+      "reason": "New tenancy, standing order on the 1st"
+    },
+    {
+      "id": "i-2",
+      "name": "Council tax",
+      "amount": 148,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-15"
+    },
+    {
+      "id": "i-3",
+      "name": "Energy",
+      "amount": 96,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-20"
+    },
+    {
+      "id": "i-4",
+      "name": "Water",
+      "amount": 38,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-10"
+    },
+    {
+      "id": "i-5",
+      "name": "Solicitor (payment plan)",
+      "amount": 350,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-28",
+      "endDate": "2027-09-30",
+      "notes": "Agreed plan until the financial order is done."
+    },
+    {
+      "id": "i-6",
+      "name": "Phone",
+      "amount": 22,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-12"
+    },
+    {
+      "id": "i-7",
+      "name": "Broadband",
+      "amount": 30,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-18"
+    },
+    {
+      "id": "i-8",
+      "name": "Contents insurance",
+      "amount": 11,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-03"
+    },
+    {
+      "id": "i-9",
+      "name": "Car insurance",
+      "amount": 54,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-08"
+    },
+    {
+      "id": "i-10",
+      "name": "Food shop",
+      "amount": 85,
+      "frequency": "weekly",
+      "tier": "buffer",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-07"
+    },
+    {
+      "id": "i-11",
+      "name": "Fuel",
+      "amount": 35,
+      "frequency": "weekly",
+      "tier": "buffer",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-09"
+    },
+    {
+      "id": "i-12",
+      "name": "Unexpected costs",
+      "amount": 100,
+      "frequency": "monthly",
+      "tier": "buffer",
+      "status": "confirmed",
+      "source": "sample"
+    },
+    {
+      "id": "i-13",
+      "name": "Netflix",
+      "amount": 10.99,
+      "frequency": "monthly",
+      "tier": "nice",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-21"
+    },
+    {
+      "id": "i-14",
+      "name": "Spotify",
+      "amount": 11.99,
+      "frequency": "monthly",
+      "tier": "nice",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-14"
+    },
+    {
+      "id": "i-15",
+      "name": "Gym",
+      "amount": 42,
+      "frequency": "monthly",
+      "tier": "cancel",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-01",
+      "notes": "Haven’t been since September."
+    },
+    {
+      "id": "i-16",
+      "name": "Pay",
+      "amount": 1890,
+      "frequency": "monthly",
+      "tier": "income",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-29"
+    },
+    {
+      "id": "i-17",
+      "name": "Disney+",
+      "amount": 8.99,
+      "frequency": "monthly",
+      "tier": "cancel",
+      "status": "proposed",
+      "source": "assistant",
+      "nextDate": "2026-12-16",
+      "reason": "Card payment on the 16th each month; no other streaming activity seen",
+      "confidence": 0.8
+    },
+    {
+      "id": "i-18",
+      "name": "Amazon Prime",
+      "amount": 8.99,
+      "frequency": "monthly",
+      "tier": "nice",
+      "status": "proposed",
+      "source": "assistant",
+      "nextDate": "2026-12-22",
+      "reason": "Monthly card payment",
+      "confidence": 0.9
+    },
+    {
+      "id": "i-19",
+      "name": "Joint account transfer",
+      "amount": 200,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "proposed",
+      "source": "assistant",
+      "nextDate": "2026-12-27",
+      "reason": "Standing order to the joint account — check whether this should stop",
+      "confidence": 0.6
+    }
+  ],
+  "events": [
+    {
+      "id": "e-26",
+      "name": "Deposit back from old flat",
+      "date": "2027-01-20",
+      "amount": 900,
+      "direction": "in",
+      "status": "confirmed",
+      "source": "sample"
+    },
+    {
+      "id": "e-27",
+      "name": "Financial order lump sum",
+      "date": "2027-07-01",
+      "amount": 6000,
+      "direction": "in",
+      "status": "confirmed",
+      "source": "sample",
+      "notes": "Estimate — not agreed yet"
+    }
+  ],
+  "frames": [
+    {
+      "id": "f-28",
+      "kind": "runway",
+      "title": "How long your money lasts",
+      "order": 0,
+      "collapsed": false
+    },
+    {
+      "id": "f-29",
+      "kind": "tier",
+      "tier": "must",
+      "orientation": "vertical",
+      "order": 1,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-30",
+      "kind": "tier",
+      "tier": "important",
+      "orientation": "vertical",
+      "order": 2,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-31",
+      "kind": "tier",
+      "tier": "nice",
+      "orientation": "vertical",
+      "order": 3,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-32",
+      "kind": "tier",
+      "tier": "cancel",
+      "orientation": "vertical",
+      "order": 4,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-33",
+      "kind": "tier",
+      "tier": "buffer",
+      "orientation": "vertical",
+      "order": 5,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-34",
+      "kind": "tier",
+      "tier": "income",
+      "orientation": "vertical",
+      "order": 6,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-35",
+      "kind": "board",
+      "horizon": "now",
+      "title": "The next 13 weeks",
+      "order": 7,
+      "collapsed": false
+    },
+    {
+      "id": "f-36",
+      "kind": "board",
+      "horizon": "year",
+      "title": "The next 12 months",
+      "order": 8,
+      "collapsed": false
+    },
+    {
+      "id": "f-37",
+      "kind": "events",
+      "title": "Coming up",
+      "orientation": "horizontal",
+      "order": 9,
+      "collapsed": false
+    },
+    {
+      "id": "f-20",
+      "kind": "list",
+      "title": "Ask the solicitor",
+      "orientation": "vertical",
+      "members": [
+        "i-5",
+        "i-19"
+      ],
+      "order": 10,
+      "collapsed": false
+    },
+    {
+      "id": "f-21",
+      "kind": "note",
+      "title": "Note",
+      "body": "Mediation booked for 14 January.\nAsk about the joint account transfer and who pays the car insurance.",
+      "order": 11,
+      "collapsed": false
+    }
+  ],
+  "layouts": {}
+}

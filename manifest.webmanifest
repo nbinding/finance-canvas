@@ -1,0 +1,11 @@
+{
+  "name": "Finance Canvas",
+  "short_name": "Canvas",
+  "description": "A calm, visual place to see what must be paid, how long your money lasts, and what can stop.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fbfaf7",
+  "theme_color": "#29464a",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

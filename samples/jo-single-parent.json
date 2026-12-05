@@ -1,0 +1,322 @@
+{
+  "format": "finance-canvas",
+  "version": 1,
+  "meta": {
+    "name": "Jo — new single parent",
+    "createdAt": "2026-12-05T10:00:00Z",
+    "updatedAt": "2026-12-05T10:00:00Z"
+  },
+  "settings": {
+    "inflation": 0.025
+  },
+  "accounts": [
+    {
+      "id": "a-88",
+      "name": "Current account",
+      "type": "current",
+      "balance": 640,
+      "status": "confirmed",
+      "source": "sample",
+      "asOf": "2026-12-05"
+    },
+    {
+      "id": "a-89",
+      "name": "Cash",
+      "type": "cash",
+      "balance": 40,
+      "status": "confirmed",
+      "source": "sample",
+      "asOf": "2026-12-05"
+    },
+    {
+      "id": "a-90",
+      "name": "Catalogue account",
+      "type": "loan",
+      "balance": 860,
+      "status": "confirmed",
+      "source": "sample",
+      "asOf": "2026-12-05"
+    }
+  ],
+  "items": [
+    {
+      "id": "i-71",
+      "name": "Rent",
+      "amount": 795,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2027-01-01"
+    },
+    {
+      "id": "i-72",
+      "name": "Council tax",
+      "amount": 112,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-15",
+      "notes": "Single person discount applied."
+    },
+    {
+      "id": "i-73",
+      "name": "Energy (prepay top-ups)",
+      "amount": 30,
+      "frequency": "weekly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-07"
+    },
+    {
+      "id": "i-74",
+      "name": "Water",
+      "amount": 32,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-10"
+    },
+    {
+      "id": "i-75",
+      "name": "Nursery (after funded hours)",
+      "amount": 310,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-20"
+    },
+    {
+      "id": "i-76",
+      "name": "Phone",
+      "amount": 15,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-12"
+    },
+    {
+      "id": "i-77",
+      "name": "Broadband",
+      "amount": 25,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-18"
+    },
+    {
+      "id": "i-78",
+      "name": "Food & nappies",
+      "amount": 75,
+      "frequency": "weekly",
+      "tier": "buffer",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-07"
+    },
+    {
+      "id": "i-79",
+      "name": "Kids’ clothes & shoes",
+      "amount": 40,
+      "frequency": "monthly",
+      "tier": "buffer",
+      "status": "confirmed",
+      "source": "sample"
+    },
+    {
+      "id": "i-80",
+      "name": "Bus pass",
+      "amount": 68,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-01"
+    },
+    {
+      "id": "i-81",
+      "name": "Catalogue repayments",
+      "amount": 45,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-22"
+    },
+    {
+      "id": "i-82",
+      "name": "Streaming",
+      "amount": 6.99,
+      "frequency": "monthly",
+      "tier": "nice",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-14"
+    },
+    {
+      "id": "i-83",
+      "name": "Mobile game subscription",
+      "amount": 4.99,
+      "frequency": "monthly",
+      "tier": "cancel",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-11"
+    },
+    {
+      "id": "i-84",
+      "name": "Pay (part time)",
+      "amount": 980,
+      "frequency": "monthly",
+      "tier": "income",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-26"
+    },
+    {
+      "id": "i-85",
+      "name": "Universal Credit",
+      "amount": 720,
+      "frequency": "monthly",
+      "tier": "income",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-19"
+    },
+    {
+      "id": "i-86",
+      "name": "Child Benefit",
+      "amount": 102.8,
+      "frequency": "four-weekly",
+      "tier": "income",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-08"
+    },
+    {
+      "id": "i-87",
+      "name": "Child maintenance",
+      "amount": 210,
+      "frequency": "monthly",
+      "tier": "income",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-03",
+      "notes": "Through the Child Maintenance Service."
+    }
+  ],
+  "events": [
+    {
+      "id": "e-91",
+      "name": "Christmas",
+      "date": "2026-12-20",
+      "amount": 250,
+      "direction": "out",
+      "status": "confirmed",
+      "source": "sample"
+    },
+    {
+      "id": "e-92",
+      "name": "School uniform",
+      "date": "2027-08-15",
+      "amount": 120,
+      "direction": "out",
+      "status": "confirmed",
+      "source": "sample"
+    }
+  ],
+  "frames": [
+    {
+      "id": "f-93",
+      "kind": "runway",
+      "title": "How long your money lasts",
+      "order": 0,
+      "collapsed": false
+    },
+    {
+      "id": "f-94",
+      "kind": "tier",
+      "tier": "must",
+      "orientation": "vertical",
+      "order": 1,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-95",
+      "kind": "tier",
+      "tier": "important",
+      "orientation": "vertical",
+      "order": 2,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-96",
+      "kind": "tier",
+      "tier": "nice",
+      "orientation": "vertical",
+      "order": 3,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-97",
+      "kind": "tier",
+      "tier": "cancel",
+      "orientation": "vertical",
+      "order": 4,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-98",
+      "kind": "tier",
+      "tier": "buffer",
+      "orientation": "vertical",
+      "order": 5,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-99",
+      "kind": "tier",
+      "tier": "income",
+      "orientation": "vertical",
+      "order": 6,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-100",
+      "kind": "board",
+      "horizon": "now",
+      "title": "The next 13 weeks",
+      "order": 7,
+      "collapsed": false
+    },
+    {
+      "id": "f-101",
+      "kind": "board",
+      "horizon": "year",
+      "title": "The next 12 months",
+      "order": 8,
+      "collapsed": false
+    },
+    {
+      "id": "f-102",
+      "kind": "events",
+      "title": "Coming up",
+      "orientation": "horizontal",
+      "order": 9,
+      "collapsed": false
+    }
+  ],
+  "layouts": {}
+}

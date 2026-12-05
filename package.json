@@ -1,0 +1,10 @@
+{
+  "name": "finance-canvas",
+  "private": true,
+  "type": "module",
+  "description": "A calm, visual financial planning canvas. Static site: no build step.",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node --test test/"
+  }
+}

@@ -1,0 +1,64 @@
+# Finance Canvas
+
+A calm, visual place to see **what must be paid, how long your money lasts, and what can stop**, for people whose finances have just been upended by separation, bereavement or becoming a single parent.
+
+This is the MVP from [PLAN.md](PLAN.md). It's a static site with no build step and no server. Plans are saved in the browser on the device, and moved around as JSON files.
+
+## Run it
+
+```sh
+npm start          # serves the folder at http://localhost:8080 (python3 -m http.server)
+npm test           # engine, model and layout tests (node --test, no dependencies)
+```
+
+Opening `index.html` straight from disk mostly works. The example plans need a server, because browsers block `fetch` from `file://` pages.
+
+## What's in it
+
+- **A spatial canvas of semi-structured lists.** Frames are placed freely; each frame lays its cards out down the frame or across it. The frame types are:
+  - tier lists: Must pay, Important, Nice to have, Could cancel, Budgets & buffers, Money in
+  - horizon boards: Now, Year, 5 years, Lifetime
+  - runway
+  - coming up
+  - custom lists
+  - notes
+- **Layouts per device class.**
+  - **Ultrawide** opens in *Panorama*. **Desktop** fits its width on open.
+  - **Tablet** and **phone** flow the frames in reading order.
+  - Moving frames on one device class never disturbs another. Use *View → Layout for…* to preview the tablet or phone layout on a big screen.
+- **Templates** (*View → Arrange*): Emergency, Full picture, Panorama.
+- **Runway and emergency mode.** "Your money covers about 8 weeks of essentials", with the working shown underneath.
+- **Bring your own AI.** *File → Bring in from your AI assistant* gives you a message to paste into Claude (with a finance connector such as Era Context). You paste its JSON reply back in. Everything it sends arrives as dotted *suggestions* that don't count until you confirm them.
+- **Import and export.** *File → Save a copy* saves the plan as a JSON file. You can open a file from the File menu or drop it onto the window.
+- **Safety and comfort features:**
+  - a **Leave** button that leaves the page quickly
+  - press-and-hold to delete everything on this device
+  - undo (⌘Z)
+  - find (⌘K)
+  - Plan and Review modes
+  - keyboard moves for frames: focus the grip, then use the arrow keys (Shift moves further)
+  - dark mode
+
+## Files
+
+| Path | What |
+|---|---|
+| `index.html`, `styles/app.css` | Page shell and styles (design system tokens only) |
+| `src/engine.js` | Pure calculations: payment dates, amounts per period, runway, projection. No DOM. |
+| `src/model.js` | Plan format, cleaning of untrusted input, merging suggestions |
+| `src/layout.js` | Device classes, default sizes, templates, snapping |
+| `src/stage.js` | Pan, zoom and pinch, frame move and resize, card drag (ported from App Profiler) |
+| `src/render.js` | HTML for frames and cards (every value escaped) |
+| `src/app.js` | State, saving, menus, dialogs, import and export |
+| `src/assistant.js` | The message people send to their AI assistant |
+| `ds/` | A copy of the [nbinding design system](https://nbinding.github.io/nbinding-design-system/) (Stead look) |
+| `samples/` | Example plans: Sam (separating), Alex (bereaved), Jo (new single parent) |
+| `docs/FORMAT.md` | The plan and suggestion JSON formats |
+
+## Hosting on GitHub Pages
+
+The repo root is the site, and `.nojekyll` is already included. Push to GitHub, then go to **Settings → Pages → Deploy from a branch** and choose `main` / root.
+
+## Privacy
+
+There's no backend, no analytics and no third-party requests. A Content Security Policy only allows the site's own files. A plan lives in that browser's `localStorage` until it's exported, so clearing site data deletes it. Remind people to save a copy.

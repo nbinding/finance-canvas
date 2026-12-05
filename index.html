@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en-GB" data-nb-app="stead">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Finance Canvas</title>
+<meta name="description" content="A calm, visual place to see what must be paid, how long your money lasts, and what can stop.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#29464a" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1f1a" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="ds/nb.css">
+<link rel="stylesheet" href="styles/app.css">
+</head>
+<body data-mode="plan">
+<a class="nb-skip" href="#world">Skip to your canvas</a>
+
+<header class="fc-toolbar" aria-label="Toolbar">
+  <div class="fc-panel fc-panel--title">
+    <span class="nb-brand fc-brand"><span id="brandmark" aria-hidden="true"></span><span class="fc-brand__name">Finance Canvas</span></span>
+    <span class="fc-divider" aria-hidden="true"></span>
+    <button class="fc-tool" data-act="file" aria-haspopup="menu" aria-expanded="false">File</button>
+    <button class="fc-tool" data-act="view" aria-haspopup="menu" aria-expanded="false">View</button>
+    <span class="fc-divider fc-wide-only" aria-hidden="true"></span>
+    <span class="fc-planname fc-wide-only"><span id="planname"></span><small id="saved" aria-live="polite"></small></span>
+  </div>
+  <div class="fc-panel fc-panel--mode fc-wide-only">
+    <div class="nb-segmented fc-seg" role="radiogroup" aria-label="Mode">
+      <button role="radio" data-act="mode" data-value="plan" aria-checked="true">Plan</button>
+      <button role="radio" data-act="mode" data-value="review" aria-checked="false">Review</button>
+    </div>
+  </div>
+  <span class="fc-spacer"></span>
+  <div class="fc-panel">
+    <button class="fc-tool" data-act="search" aria-label="Find (⌘K)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span class="fc-tool__label">Find</span><kbd class="fc-kbd fc-wide-only">⌘K</kbd></button>
+    <button class="fc-tool" data-act="undo" id="undo" aria-label="Undo (⌘Z)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span class="fc-tool__label">Undo</span></button>
+  </div>
+  <button class="nb-button fc-primary edit-only" data-act="add" aria-haspopup="menu" aria-expanded="false"><span class="fc-icon-plus" aria-hidden="true">+</span><span class="fc-tool__label">Add</span></button>
+  <button class="fc-panel fc-leave" data-act="leave" title="Leave this page quickly"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h5v16h-5M10 8l4 4-4 4M14 12H4"/></svg><span>Leave</span></button>
+</header>
+
+<main id="stage" class="fc-stage" aria-label="Your canvas">
+  <div id="world" class="fc-world" tabindex="-1"></div>
+</main>
+
+<div class="fc-zoom fc-panel" aria-label="Zoom">
+  <button class="fc-tool" data-act="zoomOut" aria-label="Zoom out">−</button>
+  <button class="fc-tool fc-tool--num" data-act="zoomFit" id="zoompct" aria-label="Zoom to fit">80%</button>
+  <button class="fc-tool" data-act="zoomIn" aria-label="Zoom in">+</button>
+</div>
+
+<div id="dock" class="fc-dock" role="region" aria-label="Next step"></div>
+
+<div id="dialog" hidden role="dialog" aria-modal="true" aria-labelledby="dialog-title"></div>
+<input type="file" id="fileinput" accept=".json,application/json" hidden>
+<div class="fc-dropzone" aria-hidden="true"><p>Drop a plan file or your assistant’s suggestions</p></div>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,338 @@
+{
+  "format": "finance-canvas",
+  "version": 1,
+  "meta": {
+    "name": "Alex — after a bereavement",
+    "createdAt": "2026-12-05T10:00:00Z",
+    "updatedAt": "2026-12-05T10:00:00Z"
+  },
+  "settings": {
+    "inflation": 0.025
+  },
+  "accounts": [
+    {
+      "id": "a-54",
+      "name": "Current account",
+      "type": "current",
+      "balance": 2210,
+      "status": "confirmed",
+      "source": "sample",
+      "asOf": "2026-12-05"
+    },
+    {
+      "id": "a-55",
+      "name": "Savings",
+      "type": "savings",
+      "balance": 4100,
+      "status": "confirmed",
+      "source": "sample",
+      "asOf": "2026-12-05"
+    },
+    {
+      "id": "a-56",
+      "name": "Credit card",
+      "type": "credit",
+      "balance": 260,
+      "status": "confirmed",
+      "source": "sample",
+      "asOf": "2026-12-05"
+    }
+  ],
+  "items": [
+    {
+      "id": "i-38",
+      "name": "Mortgage",
+      "amount": 1140,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2027-01-02"
+    },
+    {
+      "id": "i-39",
+      "name": "Council tax",
+      "amount": 172,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-15",
+      "notes": "Ask about the single person discount (25%)."
+    },
+    {
+      "id": "i-40",
+      "name": "Energy",
+      "amount": 148,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-20"
+    },
+    {
+      "id": "i-41",
+      "name": "Water",
+      "amount": 46,
+      "frequency": "monthly",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-10"
+    },
+    {
+      "id": "i-42",
+      "name": "Buildings & contents insurance",
+      "amount": 41,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-05"
+    },
+    {
+      "id": "i-43",
+      "name": "Phone ×2",
+      "amount": 38,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-12",
+      "notes": "Second contract was in their name — call to close it."
+    },
+    {
+      "id": "i-44",
+      "name": "Broadband & TV",
+      "amount": 64,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-18"
+    },
+    {
+      "id": "i-45",
+      "name": "TV licence",
+      "amount": 14.12,
+      "frequency": "monthly",
+      "tier": "important",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-01"
+    },
+    {
+      "id": "i-46",
+      "name": "Food shop",
+      "amount": 95,
+      "frequency": "weekly",
+      "tier": "buffer",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-07"
+    },
+    {
+      "id": "i-47",
+      "name": "Travel",
+      "amount": 25,
+      "frequency": "weekly",
+      "tier": "buffer",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-08"
+    },
+    {
+      "id": "i-48",
+      "name": "Funeral costs remaining",
+      "amount": 1800,
+      "frequency": "once",
+      "tier": "must",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2027-01-15"
+    },
+    {
+      "id": "i-49",
+      "name": "Golf club membership",
+      "amount": 65,
+      "frequency": "monthly",
+      "tier": "cancel",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-01",
+      "notes": "Their membership."
+    },
+    {
+      "id": "i-50",
+      "name": "Magazine subscriptions",
+      "amount": 12.5,
+      "frequency": "monthly",
+      "tier": "cancel",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-09"
+    },
+    {
+      "id": "i-51",
+      "name": "Streaming bundle",
+      "amount": 24,
+      "frequency": "monthly",
+      "tier": "nice",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-14"
+    },
+    {
+      "id": "i-52",
+      "name": "Pay (part time)",
+      "amount": 1620,
+      "frequency": "monthly",
+      "tier": "income",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2026-12-24"
+    },
+    {
+      "id": "i-53",
+      "name": "Bereavement Support Payment",
+      "amount": 350,
+      "frequency": "monthly",
+      "tier": "income",
+      "status": "confirmed",
+      "source": "sample",
+      "nextDate": "2027-01-05",
+      "endDate": "2028-06-30",
+      "notes": "18 monthly payments."
+    }
+  ],
+  "events": [
+    {
+      "id": "e-57",
+      "name": "Bereavement Support Payment (first lump sum)",
+      "date": "2027-01-05",
+      "amount": 2500,
+      "direction": "in",
+      "status": "confirmed",
+      "source": "sample"
+    },
+    {
+      "id": "e-58",
+      "name": "Life insurance payout",
+      "date": "2027-03-01",
+      "amount": 40000,
+      "direction": "in",
+      "status": "confirmed",
+      "source": "sample",
+      "notes": "Claim submitted. Date is a guess."
+    },
+    {
+      "id": "e-59",
+      "name": "Probate fee",
+      "date": "2027-02-01",
+      "amount": 300,
+      "direction": "out",
+      "status": "confirmed",
+      "source": "sample"
+    }
+  ],
+  "frames": [
+    {
+      "id": "f-61",
+      "kind": "runway",
+      "title": "How long your money lasts",
+      "order": 0,
+      "collapsed": false
+    },
+    {
+      "id": "f-62",
+      "kind": "tier",
+      "tier": "must",
+      "orientation": "vertical",
+      "order": 1,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-63",
+      "kind": "tier",
+      "tier": "important",
+      "orientation": "vertical",
+      "order": 2,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-64",
+      "kind": "tier",
+      "tier": "nice",
+      "orientation": "vertical",
+      "order": 3,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-65",
+      "kind": "tier",
+      "tier": "cancel",
+      "orientation": "vertical",
+      "order": 4,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-66",
+      "kind": "tier",
+      "tier": "buffer",
+      "orientation": "vertical",
+      "order": 5,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-67",
+      "kind": "tier",
+      "tier": "income",
+      "orientation": "vertical",
+      "order": 6,
+      "title": "",
+      "collapsed": false
+    },
+    {
+      "id": "f-68",
+      "kind": "board",
+      "horizon": "now",
+      "title": "The next 13 weeks",
+      "order": 7,
+      "collapsed": false
+    },
+    {
+      "id": "f-69",
+      "kind": "board",
+      "horizon": "year",
+      "title": "The next 12 months",
+      "order": 8,
+      "collapsed": false
+    },
+    {
+      "id": "f-70",
+      "kind": "events",
+      "title": "Coming up",
+      "orientation": "horizontal",
+      "order": 9,
+      "collapsed": false
+    },
+    {
+      "id": "f-60",
+      "kind": "list",
+      "title": "Accounts to close or change",
+      "orientation": "vertical",
+      "members": [
+        "i-43",
+        "i-49"
+      ],
+      "order": 10,
+      "collapsed": false
+    }
+  ],
+  "layouts": {}
+}
