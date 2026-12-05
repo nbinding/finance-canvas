@@ -130,7 +130,7 @@ So:
   - skipped: struck through
 - **What-if switches:** toggle any item off and the Balance line and totals update instantly, in a "preview" state, before anything is committed.
 
-### 5.5 Weeks that match real pay *(Phase B)*
+### 5.5 Months that match real pay *(Phase B)*
 - A "My weeks start on…" setting: Monday, payday, or a Universal Credit assessment date.
 - **Pay-cycle view:** columns become pay periods (four-weekly, fortnightly, monthly), so "will this payday cover this period?" can be read straight off.
 

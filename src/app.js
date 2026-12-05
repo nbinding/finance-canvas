@@ -448,13 +448,6 @@ function frameMenu(anchor, id) {
         label: `Pay months: ${i.name}`, hint: 'Payday to the day before the next, so each month closes just before pay arrives', checked: f.monthCycle === i.id,
         run: () => commit(p => { p.frames.find(x => x.id === id).monthCycle = i.id; delete state.expanded[id]; }, 'Months now run payday to payday') })),
       '-'] : []),
-    ...(f.kind === 'board' && f.horizon === 'now' ? [
-      { heading: 'Columns' },
-      { label: 'Weeks, Monday to Sunday', checked: !f.cycle, run: () => commit(p => { delete p.frames.find(x => x.id === id).cycle; delete state.expanded[id]; }) },
-      ...state.plan.items.filter(i => i.tier === 'income' && i.status === 'confirmed' && payCycle(i)).map(i => ({
-        label: `Pay periods: ${i.name}`, hint: `${FREQUENCIES[i.frequency].label[0].toUpperCase() + FREQUENCIES[i.frequency].label.slice(1)}, from payday to payday`, checked: f.cycle === i.id,
-        run: () => commit(p => { p.frames.find(x => x.id === id).cycle = i.id; delete state.expanded[id]; }, `Columns now run payday to payday`) })),
-      '-'] : []),
     { label: f.collapsed ? 'Expand' : 'Collapse', run: () => commit(p => { p.frames.find(x => x.id === id).collapsed = !f.collapsed; settle(p, id); }) },
     { label: 'Zoom to this', disabled: !spatial, run: () => gotoFrame(id) },
     { label: 'Earlier in reading order', disabled: idx === 0, run: () => reorder(id, -1) },
@@ -625,7 +618,7 @@ function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
       return;
     }
     const act = e.target.closest('[data-do]')?.dataset.do;
-    if (act === 'delete') { close(); commit(pl => { pl.items = pl.items.filter(i => i.id !== it.id); delete pl.overrides?.[it.id]; pl.frames.forEach(f => { if (f.members) f.members = f.members.filter(m => m !== it.id); if (f.cycle === it.id) delete f.cycle; if (f.monthCycle === it.id) delete f.monthCycle; }); }, `Removed ${it.name}. ${UNDO}.`); }
+    if (act === 'delete') { close(); commit(pl => { pl.items = pl.items.filter(i => i.id !== it.id); delete pl.overrides?.[it.id]; pl.frames.forEach(f => { if (f.members) f.members = f.members.filter(m => m !== it.id); if (f.monthCycle === it.id) delete f.monthCycle; }); }, `Removed ${it.name}. ${UNDO}.`); }
     if (act === 'cancelled') { close(); commit(pl => { pl.items.find(i => i.id === it.id).status = 'cancelled'; }, `Marked ${it.name} as cancelled`); }
     if (act === 'restore') { close(); commit(pl => { pl.items.find(i => i.id === it.id).status = 'confirmed'; }); }
   });
@@ -951,7 +944,7 @@ function breakdownDialog(frameId, data) {
       title = p.label + (p.sub ? ` (${p.sub})` : '');
       // The first column starts today: show what already went out earlier this week or month, and what's only an estimate.
       const payMonth = f.horizon === 'year' && boardCycle(f, state.plan);
-      const first = +data.col === 0 && (f.horizon === 'now' || f.horizon === 'year') && !(f.horizon === 'now' && f.cycle);
+      const first = +data.col === 0 && (f.horizon === 'now' || f.horizon === 'year');
       const gone = first ? goneEarlier(state.plan, today(), f.horizon, rows[0].natural) : [];
       const spread = Object.values(p.tiers).flatMap(t => t.items).filter(i => i.spread && !i.paidMonths && i.amount > 0 && state.plan.items.find(x => x.id === i.id)?.tier !== 'buffer');
       const period = payMonth ? 'since payday' : f.horizon === 'year' ? 'this month' : 'this week';

@@ -30,7 +30,7 @@ const fmtDate = s => (s ? new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB',
 export function frameTitle(frame) {
   if (frame.title) return frame.title;
   if (frame.kind === 'tier') return tierById(frame.tier)?.label || 'List';
-  if (frame.kind === 'board') return frame.horizon === 'now' && frame.cycle ? 'Your pay periods' : frame.horizon === 'year' && frame.monthCycle ? 'Your pay months' : HORIZONS[frame.horizon]?.detail || 'Horizon';
+  if (frame.kind === 'board') return frame.horizon === 'year' && frame.monthCycle ? 'Your pay months' : HORIZONS[frame.horizon]?.detail || 'Horizon';
   return { runway: 'How long your money lasts', events: 'Coming up', list: 'List', note: 'Note', sticky: 'Sticky note' }[frame.kind];
 }
 
@@ -245,9 +245,9 @@ function balanceLine(rows, { id, height = 76, label = true, days = null, second 
 }
 
 /** The three answers, each a button that opens its working; plus the what-if preview bar when something is switched off. */
-function answerStrip(plan, frame, ctx, cycle) {
-  const a = answers(plan, ctx.from, { cycle, exclude: ctx.whatIf, includeProposed: !!ctx.withProposed });
-  const unit = cycle ? 'this pay period' : 'this week';
+function answerStrip(plan, frame, ctx) {
+  const a = answers(plan, ctx.from, { exclude: ctx.whatIf, includeProposed: !!ctx.withProposed });
+  const unit = 'this week';
   const lowest = !a.hasAccounts
     ? `<button class="fc-answer" data-act="addAccount"><span class="fc-answer__q">Lowest point</span><strong>Add your accounts</strong><small>to see your balance week by week</small></button>`
     : `<button class="fc-answer" data-act="breakdown" data-col="${a.lowest.index}" ${a.lowest.balance < 0 ? 'data-tight="true"' : ''}><span class="fc-answer__q">Lowest point</span>
@@ -281,11 +281,11 @@ function accountsCorner(plan) {
     <small>${[debt ? `${abs(debt)} owed` : `${confirmed.length} ${confirmed.length === 1 ? 'account' : 'accounts'}`, waiting ? `${waiting} to confirm` : ''].filter(Boolean).join(' · ')}</small></button>`;
 }
 
-/** The pay cycle a board's columns follow at its current zoom: pay periods on Weeks, pay months on Months. */
+/** The pay cycle a board's columns follow: only Months can run payday to payday. Weeks are always Monday to Sunday. */
 export function boardCycle(frame, plan) {
-  const id = frame.horizon === 'now' ? frame.cycle : frame.horizon === 'year' ? frame.monthCycle : null;
-  const c = id ? payCycle(plan.items.find(i => i.id === id && counts(i))) : null;
-  return c && (frame.horizon === 'now' || ['monthly', 'four-weekly'].includes(c.frequency)) ? c : null;
+  if (frame.horizon !== 'year' || !frame.monthCycle) return null;
+  const c = payCycle(plan.items.find(i => i.id === frame.monthCycle && counts(i)));
+  return c && ['monthly', 'four-weekly'].includes(c.frequency) ? c : null;
 }
 
 /** A horizon board: tier rows × period columns, with the Answer strip and Balance line on the Weeks. */
@@ -301,7 +301,7 @@ function boardFrame(frame, plan, pos, ctx) {
   const open = i => frame.showAll || expanded?.has(i);
   const seg = `<div class="nb-segmented fc-seg" role="radiogroup" aria-label="Zoom">${Object.entries(HORIZONS).map(([k, h]) =>
     `<button role="radio" aria-checked="${k === frame.horizon}" data-act="horizon" data-horizon="${k}">${esc(h.label)}</button>`).join('')}</div>`;
-  const strip = frame.horizon === 'now' ? answerStrip(plan, frame, ctx, cycle) : '';
+  const strip = frame.horizon === 'now' ? answerStrip(plan, frame, ctx) : '';
   const empty = !rows.some(r => r.in || r.out) ? '<p class="fc-hint">Confirmed payments and events will appear here, on the dates they’re due.</p>' : '';
 
   const cellChips = (p, i, tier) => {

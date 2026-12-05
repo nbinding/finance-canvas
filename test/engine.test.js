@@ -112,15 +112,11 @@ test('project applies inflation from the second year', () => {
   assert.ok(Math.abs(rows[1].out / rows[0].out - 1.1) < 0.01);
 });
 
-test('pay periods run between paydays, first one from today', () => {
+test('weeks are always Monday to Sunday, even given a pay cycle', () => {
   const pay = item({ tier: 'income', frequency: 'four-weekly', nextDate: '2026-12-19' });
   const ps = periods('now', '2026-12-05', payCycle(pay));
-  assert.equal(ps.length, 4);
-  assert.equal(ps[0].start, '2026-12-05');
-  assert.equal(ps[0].end, '2026-12-19');
-  assert.equal(ps[1].start, '2026-12-19');
-  assert.equal(ps[1].end, '2027-01-16');
-  assert.equal(periods('now', '2026-12-05', payCycle(item({ tier: 'income', frequency: 'monthly', nextDate: '2026-12-29' }))).length, 3);
+  assert.equal(ps.length, 13);
+  assert.equal(ps[1].start, '2026-12-07');
   assert.equal(payCycle(item({ frequency: 'annual', nextDate: '2027-01-01' })), null);
 });
 

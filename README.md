@@ -30,7 +30,7 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
 - **The Weeks come first.** The 13-week board opens first and runs full width.
   - **Answer strip:** must pay this week, the lowest point ahead, and what could stop. Each answer opens its working.
   - **Balance line:** day by day on Weeks and Months, so dips between paydays show, with today marked, the lowest point labelled, and anything below zero hatched. Hover over it, or drag a finger along it, to read any day's balance and what went in or out.
-  - **Columns:** on Weeks, Monday to Sunday or pay periods. On Months, calendar months or **pay months**: payday to the day before the next, so each closing balance is the one just before pay arrives. Pay months work for monthly or four-weekly pay. Change them in the board menu → Columns; quick setup switches pay months on for monthly or four-weekly pay.
+  - **Columns:** Weeks always run Monday to Sunday. Months can be calendar months or **pay months**: payday to the day before the next, so each closing balance is the one just before pay arrives. Pay months work for monthly or four-weekly pay. Change them in the board menu → Columns; quick setup switches pay months on for monthly or four-weekly pay.
   - **Zoom:** the same board zooms out to Months, Years and Lifetime.
   - **Phones** get a week agenda: one card per week.
 - **Act where you look.**

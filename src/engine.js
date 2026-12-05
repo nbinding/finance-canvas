@@ -164,35 +164,19 @@ export const HORIZONS = {
 };
 
 /**
- * Pay-period columns: from a recurring income item (its next date and how often it comes), the periods between paydays.
+ * A pay cycle from a recurring income item (its next date and how often it comes), used for pay months.
  * Returns null when the item can't define a cycle (no date, or paid less often than monthly).
  */
 export function payCycle(item) {
   if (!item?.nextDate || !['weekly', 'fortnightly', 'four-weekly', 'monthly'].includes(item.frequency)) return null;
   return { anchor: item.nextDate, frequency: item.frequency, name: item.name };
 }
-function cyclePeriods(cycle, from) {
-  const f = FREQUENCIES[cycle.frequency];
-  const at = k => (f.days ? addDays(cycle.anchor, k * f.days) : addMonths(cycle.anchor, k * f.months));
-  let k = 0;
-  while (at(k) > from) k--;
-  while (at(k + 1) <= from) k++;
-  const count = f.days ? Math.max(3, Math.ceil(91 / f.days)) : 3;
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const start = at(k + i), end = at(k + i + 1);
-    out.push({ start, end, label: i === 0 ? 'This pay period' : 'Payday ' + fmtDay(start), sub: 'to ' + fmtDay(addDays(end, -1)), payday: start });
-  }
-  return out;
-}
-
 /**
  * Time periods for a horizon. The first one starts today, so payments earlier this week or month aren't counted against
- * today's balance. On the Weeks horizon, a pay cycle turns the columns into pay periods.
+ * today's balance. Weeks are always Monday to Sunday; on Months, a pay cycle turns the columns into pay months.
  */
 export function periods(horizon, from, cycle = null) {
-  const out = horizon === 'now' && cycle ? cyclePeriods(cycle, from)
-    : horizon === 'year' && cycle && ['monthly', 'four-weekly'].includes(cycle.frequency) ? payMonths(cycle, from)
+  const out = horizon === 'year' && cycle && ['monthly', 'four-weekly'].includes(cycle.frequency) ? payMonths(cycle, from)
     : periodBlocks(horizon, from);
   // `natural` is where the first period really began (last Monday, the 1st, or the last payday), before today.
   if (out.length) { out[0].natural = out[0].start; out[0].start = from; }
