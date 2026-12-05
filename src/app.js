@@ -1,7 +1,7 @@
 // Finance Canvas: the app. State, saving on this device, rendering, menus, dialogs, import and export.
 
 import { overlay, toast, copy, onHold, esc, money, amountWords, mark } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed, checks, balanceToday } from './engine.js';
+import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed, checks, balanceToday, secondIncludes } from './engine.js';
 import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
 import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy } from './layout.js';
 import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
@@ -429,6 +429,11 @@ function frameMenu(anchor, id) {
       { label: 'Run down', hint: 'Top to bottom', checked: f.orientation !== 'horizontal', run: () => setOrientation(f, 'vertical') },
       '-'] : []),
     ...(f.kind === 'board' ? [{ label: 'Show every item', hint: 'Open all columns', checked: !!f.showAll, run: () => commit(p => { const fr = p.frames.find(x => x.id === id); fr.showAll = !fr.showAll; delete state.expanded[id]; }) }, '-'] : []),
+    ...(f.kind === 'board' ? [
+      { heading: 'Lighter balance includes' },
+      { label: 'Budgets only', hint: 'Planned spending like food and fuel', checked: secondIncludes(state.plan) === 'budgets', run: () => commit(p => { p.settings.second = 'budgets'; }, 'The lighter balance now includes budgets only') },
+      { label: 'Budgets and buffers', hint: 'Everything, including cushions for the unexpected', checked: secondIncludes(state.plan) === 'all', run: () => commit(p => { p.settings.second = 'all'; }, 'The lighter balance now includes budgets and buffers') },
+      '-'] : []),
     ...(f.kind === 'board' && f.horizon === 'now' ? [
       { heading: 'Columns' },
       { label: 'Weeks, Monday to Sunday', checked: !f.cycle, run: () => commit(p => { delete p.frames.find(x => x.id === id).cycle; delete state.expanded[id]; }) },
@@ -525,6 +530,11 @@ function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
       <fieldset class="fc-fieldset"><legend class="nb-field__label">Where it goes</legend>
         <ul class="nb-choices">${TIERS.map(t => `<li><label class="nb-choice"><input type="radio" name="tier" value="${t.id}" ${t.id === it.tier ? 'checked' : ''}><span class="nb-choice__text"><strong>${esc(t.label)}</strong><small>${esc(t.hint)}</small></span></label></li>`).join('')}</ul>
       </fieldset>
+      <fieldset class="fc-fieldset" data-when-tier="buffer"><legend class="nb-field__label">Is this a budget or a buffer?</legend>
+        <ul class="nb-choices">
+          <li><label class="nb-choice"><input type="radio" name="cushion" value="no" ${!it.cushion ? 'checked' : ''}><span class="nb-choice__text"><strong>A budget</strong><small>Planned spending you’ll really need, like food, fuel or kids’ costs.</small></span></label></li>
+          <li><label class="nb-choice"><input type="radio" name="cushion" value="yes" ${it.cushion ? 'checked' : ''}><span class="nb-choice__text"><strong>A buffer</strong><small>A cushion for the unexpected. You may not spend it.</small></span></label></li>
+        </ul></fieldset>
       ${lists().length ? `<fieldset class="fc-fieldset"><legend class="nb-field__label">Also in your lists</legend>
         <ul class="nb-choices">${lists().map(l => `<li><label class="nb-choice"><input type="checkbox" name="list" value="${esc(l.id)}" ${memberOf.has(l.id) ? 'checked' : ''}><span class="nb-choice__text"><strong>${esc(frameTitle(l))}</strong></span></label></li>`).join('')}</ul></fieldset>` : ''}
       <details class="nb-disclosure fc-parts" ${it.parts?.length ? 'open' : ''}><summary>What’s in this payment?${it.parts?.length ? ` <small>${it.parts.length} parts</small>` : ''}</summary>
@@ -556,6 +566,9 @@ function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
     </form>`);
   const form = $('#itemform');
   wireWords(form);
+  const showTier = () => { const t = form.querySelector('input[name="tier"]:checked')?.value; form.querySelectorAll('[data-when-tier]').forEach(el => { el.hidden = el.dataset.whenTier !== t; }); };
+  form.addEventListener('change', e => { if (e.target.name === 'tier') showTier(); });
+  showTier();
   const partsSum = () => {
     const amts = [...form.querySelectorAll('[name="partAmount"]')].map(x => Number(x.value.replace(/[£,\s]/g, '')) || 0);
     const out = $('#partsum'); if (!amts.length) { out.textContent = ''; return; }
@@ -590,7 +603,8 @@ function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
     if (pre) {
       const p = PRESETS[+pre.dataset.preset];
       form.name.value = p.name; form.frequency.value = p.frequency;
-      form.querySelector(`input[name="tier"][value="${p.tier}"]`).checked = true;
+      form.querySelector(`input[name="tier"][value="${p.tier}"]`).checked = true; showTier();
+      form.querySelector(`input[name="cushion"][value="${/unexpected/i.test(p.name) ? 'yes' : 'no'}"]`).checked = true;
       form.amount.focus();
       return;
     }
@@ -608,7 +622,7 @@ function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
     if (!Number.isFinite(amount) || amount <= 0) { err.textContent = 'Add the amount in pounds, like 950 or 12.99.'; err.hidden = false; form.amount.focus(); return; }
     const names = fd.getAll('partName'), amts = fd.getAll('partAmount');
     const parts = names.map((n, k) => ({ id: it.parts?.[k]?.id, name: String(n).trim(), amount: amts[k] })).filter(pt => pt.name || Number(String(pt.amount).replace(/[£,\s]/g, '')));
-    const next = cleanItem({ ...it, parts, name, amount, frequency: fd.get('frequency'), tier: fd.get('tier'), nextDate: fd.get('nextDate'), startDate: fd.get('startDate'), endDate: fd.get('endDate'), notes: fd.get('notes'),
+    const next = cleanItem({ ...it, parts, cushion: fd.get('cushion') === 'yes', name, amount, frequency: fd.get('frequency'), tier: fd.get('tier'), nextDate: fd.get('nextDate'), startDate: fd.get('startDate'), endDate: fd.get('endDate'), notes: fd.get('notes'),
       status: e.submitter?.dataset.do === 'confirm' ? 'confirmed' : it.status });
     const chosen = new Set(fd.getAll('list'));
     close();
@@ -921,10 +935,17 @@ function breakdownDialog(frameId, data) {
       title = p.label + (p.sub ? ` (${p.sub})` : '');
       body = `${['income', 'must', 'important', 'nice', 'cancel', 'buffer'].map(tid => tierBlock(p, tid, true)).join('') || '<p class="nb-small">Nothing in or out in this period.</p>'}
         ${p.events.length ? `<h3 class="fc-subhead">Coming up</h3><ul class="fc-bd" role="list">${p.events.map(e => `<li class="fc-bd__item"><div class="fc-bd__row fc-bd__row--static"><span class="fc-bd__name">${esc(e.name)}<small>${esc(fmtDay(e.date))}</small></span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount))}</b></div></li>`).join('')}</ul>` : ''}
-        ${hasAccounts ? `<div class="nb-sum"><span><span class="nb-sum__label">Start of the period</span></span><span class="nb-sum__total">${esc(money(Math.round(p.opening)))}</span></div>` : ''}
-        <div class="nb-sum"><span><span class="nb-sum__label">Coming in</span></span><span class="nb-sum__total">+${esc(money(Math.round(p.in)))}</span></div>
-        <div class="nb-sum"><span><span class="nb-sum__label">Going out</span></span><span class="nb-sum__total">−${esc(money(Math.round(p.out)))}</span></div>
-        ${hasAccounts ? `<div class="nb-sum"><span><span class="nb-sum__label">${p.balance < 0 ? 'Short at the end' : 'Left at the end'}</span><span class="nb-sum__working">Start + in − out</span></span><span class="nb-sum__total">${esc(money(Math.abs(Math.round(p.balance))))}</span></div>` : ''}`;
+        ${(() => {
+          const sec = secondIncludes(state.plan), extra = p.outBudgets + (sec === 'all' ? p.outBuffers : 0), all = sec === 'budgets' ? p.balanceBudgets : p.balance;
+          const row = (label, working, v, cls = '') => `<div class="nb-sum ${cls}"><span><span class="nb-sum__label">${label}</span>${working ? `<span class="nb-sum__working">${working}</span>` : ''}</span><span class="nb-sum__total">${v}</span></div>`;
+          return `${hasAccounts ? row('Start of the period', 'Your true balance carried over', esc(money(Math.round(p.openingBills)))) : ''}
+            ${row('Coming in', '', '+' + esc(money(Math.round(p.in))))}
+            ${row('Bills going out', 'Everything except Budgets & buffers', '−' + esc(money(Math.round(p.outBills))))}
+            ${hasAccounts ? row(p.balanceBills < 0 ? 'Short at the end' : 'Left at the end', 'Your true balance: start + in − bills', esc(money(Math.abs(Math.round(p.balanceBills))))) : ''}
+            ${extra && hasAccounts ? row('All in, at the start', 'After budgets spent before this period', esc(money(Math.round(sec === 'budgets' ? p.openingBudgets : p.opening))), 'fc-sum--all') : ''}
+            ${extra ? row(sec === 'budgets' ? 'Budgets this period' : 'Budgets and buffers this period', sec === 'budgets' ? 'Planned spending (buffers not included)' : `Budgets ${esc(money(Math.round(p.outBudgets)))} · buffers ${esc(money(Math.round(p.outBuffers)))}`, '−' + esc(money(Math.round(extra))), 'fc-sum--all') : ''}
+            ${hasAccounts && extra ? row(all < 0 ? 'All in, short at the end' : 'All in, left at the end', 'All-in start + in − bills − budgets', esc(money(Math.abs(Math.round(all)))), 'fc-sum--all') : ''}`;
+        })()}`;
     } else {
       // A whole row across the board's horizon: each item once, with how many payments fall in it.
       const agg = new Map();
@@ -985,7 +1006,8 @@ function checksDialog() {
           <li><strong>Start:</strong> what’s in your current accounts, savings and cash${bt.asOf && bt.days >= 2 ? ', rolled forward to today as above' : ''}. Cards and loans aren’t taken off, because their repayments are planned as payments.</li>
           <li><strong>Each payment lands on its date</strong>, using any one-off change you’ve made (paid, skipped, moved, different amount). Paid and skipped ones don’t count again.</li>
           <li><strong>Payments without a date</strong> are spread evenly. Suggestions only count once confirmed.</li>
-          <li><strong>End of the week</strong> = start + money in − money out. That becomes the next week’s start.</li>
+          <li><strong>End of the week, your true balance</strong> = start + money in − bills (everything except Budgets & buffers). That becomes the next week’s start.</li>
+          <li><strong>The lighter balance</strong> also takes off ${secondIncludes(state.plan) === 'budgets' ? 'your budgets (buffers aren’t included)' : 'your budgets and buffers'}: what’s left if you spend them all. Change what it includes from the board’s menu.</li>
         </ol></details>
     </div>`, { wide: true });
   close.body.addEventListener('click', e => {
@@ -1347,8 +1369,10 @@ function balanceAt(e) {
   hover.style.setProperty('--x', (p.x * 100) + '%'); hover.style.setProperty('--y', p.y + 'px');
   hover.dataset.side = p.x > 0.7 ? 'left' : 'right';
   hover.classList.toggle('is-short', p.short);
-  const [strong, line, small] = hover.querySelector('.fc-balance__tip').children;
-  strong.textContent = p.b; line.textContent = p.t; small.textContent = p.m;
+  const dot2 = hover.querySelector('.fc-balance__dot--all');
+  dot2.hidden = p.y2 == null; if (p.y2 != null) dot2.style.top = p.y2 + 'px';
+  const [strong, em, line, small] = hover.querySelector('.fc-balance__tip').children;
+  strong.textContent = p.b; em.textContent = p.a || ''; line.textContent = p.t; small.textContent = p.m;
   clearTimeout(tipHide);
   if (e.pointerType === 'touch') tipHide = setTimeout(() => { hover.hidden = true; }, 2500);
 }

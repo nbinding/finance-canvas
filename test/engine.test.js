@@ -204,3 +204,25 @@ test('suggestions can be previewed as if confirmed', () => {
   assert.equal(project(p, 'now', '2026-12-05')[1].balance, 500);
   assert.equal(project(p, 'now', '2026-12-05', { includeProposed: true })[1].balance, 400);
 });
+
+test('three balances: bills only (true), with budgets, and all in with buffers', () => {
+  const p = plan({
+    accounts: [{ type: 'current', balance: 1000, status: 'confirmed' }],
+    items: [
+      item({ id: 'rent', amount: 600, nextDate: '2026-12-08' }),
+      item({ id: 'food', amount: 80, tier: 'buffer', frequency: 'weekly', nextDate: '2026-12-07' }),
+      item({ id: 'cush', amount: 50, tier: 'buffer', frequency: 'weekly', nextDate: '2026-12-07', cushion: true }),
+    ],
+  });
+  const w = project(p, 'now', '2026-12-05')[1]; // w/c 7 Dec
+  assert.equal(w.outBills, 600); assert.equal(w.outBudgets, 80); assert.equal(w.outBuffers, 50);
+  assert.equal(w.balanceBills, 400);
+  assert.equal(w.balanceBudgets, 320);
+  assert.equal(w.balance, 270);
+  assert.equal(project(p, 'now', '2026-12-05')[2].openingBills, 400, 'each balance carries on from its own last week');
+  const d = dailyBalances(p, periods('now', '2026-12-05')).find(x => x.date === '2026-12-13');
+  assert.deepEqual([d.bills, d.budgets, d.balance], [400, 320, 270]);
+  const a = answers(p, '2026-12-05');
+  assert.ok(a.lowest.balance > a.lowestAll.balance, 'the true balance is never lower than all in');
+  assert.equal(answers({ ...p, settings: { second: 'budgets' } }, '2026-12-05').lowestAll.balance, a.rows.reduce((m, r) => Math.min(m, r.balanceBudgets), Infinity));
+});

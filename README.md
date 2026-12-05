@@ -39,6 +39,12 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
   - Row names open a drawer listing everything in that row.
   - **What if** (from "Could stop") switches things off and previews the difference before anything is cancelled.
   - Arrow keys move around the board. Enter opens a cell; Space opens a week.
+- **Two balances every week or month.**
+  - **Bold: your true balance.** Today's money plus income, minus everything listed except Budgets & buffers.
+  - **Lighter: all in.** The same, after budgets, and buffers too if you choose.
+  - Items in Budgets & buffers are each marked as a *budget* (planned spending, like food) or a *buffer* (a cushion for the unexpected). The board menu sets whether the lighter balance includes budgets only, or budgets and buffers.
+  - The balance line draws both: solid for the true balance, dashed and lighter for all in. The Lowest point answer shows both too.
+- **Glass controls.** The toolbar, zoom controls, dock and menus are frosted and softly glow, with blurred fades at the top and bottom of the screen, so the canvas never fights with the controls. This turns off if you've asked your device for reduced transparency.
 - **Balances you can trust.**
   - The weeks start from today's money. If your balances are a few days old, everything due since then is taken off, and the corner shows "Estimated today" and the date the balance came from.
   - **Check the numbers** (under the answers) flags anything that would make closing balances wrong, each with a fix:

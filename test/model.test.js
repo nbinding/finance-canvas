@@ -66,3 +66,10 @@ test('sticky notes keep their text', () => {
   assert.equal(p.frames[0].kind, 'sticky');
   assert.equal(p.frames[0].body, 'Call the council');
 });
+
+test('items in Budgets & buffers are budgets unless they look like a cushion', () => {
+  assert.equal(cleanItem({ name: 'Food shop', tier: 'buffer' }).cushion, false);
+  assert.equal(cleanItem({ name: 'Unexpected costs', tier: 'buffer' }).cushion, true);
+  assert.equal(cleanItem({ name: 'Food shop', tier: 'buffer', cushion: true }).cushion, true);
+  assert.equal(cleanItem({ name: 'Rent', tier: 'must' }).cushion, undefined);
+});

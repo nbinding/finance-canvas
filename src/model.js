@@ -76,6 +76,8 @@ export function cleanItem(raw = {}, defaults = {}) {
     reason: raw.reason ? str(raw.reason, 300) : undefined,
     confidence: raw.confidence != null ? Math.max(0, Math.min(1, Number(raw.confidence) || 0)) : undefined,
     notes: raw.notes ? text(raw.notes) : undefined,
+    // In Budgets & buffers: a buffer is a cushion for the unexpected; anything else there is a budget (planned spending).
+    cushion: tier === 'buffer' ? (raw.cushion != null ? !!raw.cushion : /unexpected|buffer|emergenc|cushion|contingen|rainy/i.test(String(raw.name || ''))) : undefined,
     // What one payment is made of, e.g. an Apple bill = iCloud + Apple Music + an app subscription.
     parts: Array.isArray(raw.parts) && raw.parts.length
       ? raw.parts.slice(0, 50).map(pt => ({ id: id(pt?.id), name: str(pt?.name) || 'Part', amount: num(pt?.amount) }))
@@ -191,7 +193,7 @@ export function normalisePlan(raw) {
   return {
     format: FORMAT, version: VERSION,
     meta: { name: str(raw.meta?.name) || 'My plan', createdAt: str(raw.meta?.createdAt, 40), updatedAt: str(raw.meta?.updatedAt, 40) },
-    settings: { inflation: Math.min(0.2, Math.max(0, Number(raw.settings?.inflation ?? 0.025) || 0)) },
+    settings: { inflation: Math.min(0.2, Math.max(0, Number(raw.settings?.inflation ?? 0.025) || 0)), second: raw.settings?.second === 'budgets' ? 'budgets' : 'all' },
     accounts: (raw.accounts || []).slice(0, 100).map(a => cleanAccount(a)),
     items: (raw.items || []).slice(0, 2000).map(i => cleanItem(i)),
     events: (raw.events || []).slice(0, 500).map(e => cleanEvent(e)),

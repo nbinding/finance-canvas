@@ -295,6 +295,18 @@ button.fc-bd__row:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
 .fc-balance { position: relative; display: block; width: 100%; color: var(--nb-ink); }
 .fc-balance > svg { position: absolute; inset: 0; display: block; overflow: visible; }
 .fc-balance__line { stroke: var(--fc-strong, var(--nb-accent)); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+/* All in (with budgets, and buffers if chosen): the same line, lighter and dashed. */
+.fc-balance__line--all { stroke: var(--nb-muted); stroke-width: 1.75; stroke-dasharray: 5 4; opacity: .75; }
+.fc-balance__dot--all { position: absolute; left: var(--x); width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--nb-surface); box-shadow: inset 0 0 0 2px var(--nb-muted); }
+.fc-balance__tip em { font-style: normal; opacity: .75; }
+.fc-balance__tip em:empty { display: none; }
+.fc-board__bal--all { font-size: var(--nb-text-xs) !important; font-weight: 500 !important; color: var(--nb-muted); }
+.fc-board__bal--all small { font-size: inherit; color: var(--nb-faint); }
+.fc-board__bal--all[data-short="true"] { color: var(--nb-ink); font-weight: 600 !important; }
+.fc-board__sum-all { opacity: .7; }
+.fc-answer__all { color: var(--nb-muted); }
+.fc-sum--all { opacity: .75; }
+fieldset[hidden] { display: none; }
 .fc-balance__zero { stroke: var(--nb-faint); stroke-width: 1; stroke-dasharray: 3 4; }
 .fc-balance__below { color: var(--nb-ink); opacity: .45; }
 .fc-balance__today circle { fill: var(--nb-surface); stroke: var(--nb-ink); stroke-width: 2; }
@@ -386,6 +398,39 @@ button.fc-chip:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
 body[data-cls="mobile"] .fc-strip { grid-template-columns: minmax(0, 1fr); }
 body[data-cls="mobile"] .fc-answer { min-height: 0; }
 body[data-cls="tablet"] .fc-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* ---------- Glass: controls that float over the canvas ----------
+   Every floating control is frosted (the canvas behind is blurred and softened) and sits in a soft glow of the canvas
+   colour, so cards passing underneath never interrupt reading. Fades at the top and bottom of the screen do the same for
+   anything scrolling beneath the toolbar and dock. All from theme tokens, so it works in light and dark. */
+:root {
+  --fc-glass: color-mix(in srgb, var(--nb-surface) 70%, transparent);
+  --fc-glass-strong: color-mix(in srgb, var(--nb-surface) 86%, transparent);
+  --fc-glow: color-mix(in srgb, var(--fc-canvas) 72%, transparent);
+  --fc-glass-edge: color-mix(in srgb, var(--nb-line) 85%, transparent);
+}
+.fc-panel, .fc-dock, .fc-menu {
+  background: var(--fc-glass);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: 0 0 0 1px var(--fc-glass-edge), 0 10px 30px rgb(0 0 0 / .10), 0 0 44px 16px var(--fc-glow);
+}
+.fc-menu { background: var(--fc-glass-strong); }
+.fc-primary { box-shadow: 0 10px 26px rgb(0 0 0 / .14), 0 0 44px 16px var(--fc-glow), var(--fc-accent-edge, 0 0 0 0 transparent); }
+.nb-toast { box-shadow: 0 10px 30px rgb(0 0 0 / .18), 0 0 40px 14px var(--fc-glow); }
+.fc-veil { position: fixed; left: 0; right: 0; z-index: 8; pointer-events: none; }
+.fc-veil--top { top: 0; height: 104px; background: linear-gradient(to bottom, color-mix(in srgb, var(--fc-canvas) 92%, transparent) 0%, color-mix(in srgb, var(--fc-canvas) 55%, transparent) 55%, transparent 100%);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent); mask-image: linear-gradient(to bottom, #000 45%, transparent); }
+.fc-veil--bottom { bottom: 0; height: 140px; background: linear-gradient(to top, color-mix(in srgb, var(--fc-canvas) 92%, transparent) 0%, color-mix(in srgb, var(--fc-canvas) 50%, transparent) 55%, transparent 100%);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); -webkit-mask-image: linear-gradient(to top, #000 45%, transparent); mask-image: linear-gradient(to top, #000 45%, transparent); }
+body[data-cls="mobile"] .fc-toolbar { background: none; }
+body[data-cls="mobile"] .fc-dock { background: var(--fc-glass-strong); }
+body[data-preview] .fc-veil { left: 50%; right: auto; width: var(--fc-preview-w, 390px); transform: translateX(-50%); }
+body[data-preview="tablet"] { --fc-preview-w: 1024px; }
+/* People who ask for less transparency get solid controls. */
+@media (prefers-reduced-transparency: reduce) {
+  .fc-panel, .fc-dock, .fc-menu { background: var(--nb-surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .fc-veil { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 
 /* ---------- dock: one next action ---------- */
 .fc-dock { position: fixed; z-index: 9; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; max-width: min(760px, calc(100vw - 32px)); padding: 8px 8px 8px 16px; border-radius: var(--nb-radius-lg); background: var(--nb-surface); box-shadow: 0 0 0 1px var(--nb-line), 0 10px 30px rgb(0 0 0 / .12); }
@@ -484,7 +529,7 @@ body:not([data-cls="ultrawide"]):not([data-cls="desktop"]) .fc-zoom { display: n
 
 body[data-cls="mobile"] .fc-stage { padding: calc(var(--fc-toolbar-h) + 4px) 12px 132px; }
 body[data-cls="mobile"] .fc-world { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-body[data-cls="mobile"] .fc-toolbar { top: 0; left: 0; right: 0; gap: 6px; padding: 8px 12px; background: var(--fc-canvas); }
+body[data-cls="mobile"] .fc-toolbar { top: 0; left: 0; right: 0; gap: 6px; padding: 8px 12px; }
 body[data-cls="mobile"] :is(.fc-wide-only, .fc-tool__label, .fc-brand, .fc-panel--title > .fc-divider) { display: none; }
 body[data-cls="mobile"] .fc-primary { min-width: 48px; padding: 0 14px; }
 body[data-cls="mobile"] .fc-leave { padding: 0 12px; }

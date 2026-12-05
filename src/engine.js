@@ -37,6 +37,13 @@ const fmtMonth = (s, year) => toDate(s).toLocaleDateString('en-GB', { month: 'sh
 
 // ---------- items ----------
 export const isOut = item => item.tier !== 'income';
+/**
+ * Which balance an outgoing belongs to. 'bills': everything listed except Budgets & buffers (the true balance);
+ * 'budgets': planned spending in Budgets & buffers (food, fuel); 'buffers': cushions for the unexpected.
+ */
+export const spendKind = item => (item.tier !== 'buffer' ? 'bills' : item.cushion ? 'buffers' : 'budgets');
+/** What the second, all-in balance includes: budgets only, or budgets and buffers (the default). */
+export const secondIncludes = plan => (plan.settings?.second === 'budgets' ? 'budgets' : 'all');
 export const counts = (item, { includeProposed = false } = {}) =>
   item.status === 'confirmed' || (includeProposed && item.status === 'proposed');
 
@@ -228,7 +235,8 @@ export function payments(plan, item, start, end) {
  */
 export function project(plan, horizon, from = today(), { cycle = null, exclude = null, includeProposed = false } = {}) {
   const inflation = plan.settings?.inflation ?? 0.025;
-  let balance = balanceToday(plan, from, { exclude, includeProposed }).amount;
+  // Three running balances: everything (balance), bills only (the true balance) and bills + budgets.
+  let balance = balanceToday(plan, from, { exclude, includeProposed }).amount, balanceBills = balance, balanceBudgets = balance;
   const ps = periods(horizon, from, cycle);
   const short = ps.every(p => daysBetween(p.start, p.end) <= 92);
   const items = (plan.items || []).filter(i => counts(i, { includeProposed }) && !exclude?.has(i.id));
@@ -239,6 +247,7 @@ export function project(plan, horizon, from = today(), { cycle = null, exclude =
     const factor = Math.pow(1 + inflation, years);
     const tiers = {};
     let moneyIn = 0, moneyOut = 0;
+    const outBy = { bills: 0, budgets: 0, buffers: 0 };
     for (const item of items) {
       const list = pays.get(item);
       let amt, here = [];
@@ -255,15 +264,18 @@ export function project(plan, horizon, from = today(), { cycle = null, exclude =
       // `amount` is what still counts; `full` includes payments already made or skipped, for showing on the chip.
       const full = list ? here.reduce((s, pm) => s + pm.amount, 0) * (item.frequency === 'once' ? 1 : factor) : amt;
       tiers[item.tier].items.push({ id: item.id, name: item.name, amount: round(amt), full: round(full), dates: here.map(pm => pm.date), payments: here, parts: item.parts?.length || 0, spread: !list && item.frequency !== 'once', proposed: item.status === 'proposed' });
-      if (isOut(item)) moneyOut += amt; else moneyIn += amt;
+      if (isOut(item)) { moneyOut += amt; outBy[spendKind(item)] += amt; } else moneyIn += amt;
     }
     const evs = events.filter(e => e.date >= p.start && e.date < p.end);
-    for (const e of evs) { if (e.direction === 'in') moneyIn += e.amount; else moneyOut += e.amount; }
+    for (const e of evs) { if (e.direction === 'in') moneyIn += e.amount; else { moneyOut += e.amount; outBy.bills += e.amount; } }
     for (const t of Object.values(tiers)) { t.total = round(t.total); t.items.sort((a, b) => b.amount - a.amount); }
     const net = round(moneyIn - moneyOut);
-    const opening = balance;
+    const opening = balance, openingBills = balanceBills, openingBudgets = balanceBudgets;
     balance = round(balance + net);
-    return { ...p, opening, tiers, events: evs.map(e => ({ id: e.id, name: e.name, amount: e.amount, direction: e.direction, date: e.date })), in: round(moneyIn), out: round(moneyOut), net, balance };
+    balanceBills = round(balanceBills + moneyIn - outBy.bills);
+    balanceBudgets = round(balanceBudgets + moneyIn - outBy.bills - outBy.budgets);
+    return { ...p, opening, openingBills, openingBudgets, tiers, events: evs.map(e => ({ id: e.id, name: e.name, amount: e.amount, direction: e.direction, date: e.date })),
+      in: round(moneyIn), out: round(moneyOut), outBills: round(outBy.bills), outBudgets: round(outBy.budgets), outBuffers: round(outBy.buffers), net, balance, balanceBills, balanceBudgets };
   });
 }
 
@@ -275,17 +287,23 @@ export function project(plan, horizon, from = today(), { cycle = null, exclude =
 export function dailyBalances(plan, ps, { exclude = null, includeProposed = false } = {}) {
   if (!ps.length || !ps.every(p => daysBetween(p.start, p.end) <= 92)) return null;
   const start = ps[0].start, end = ps.at(-1).end, n = daysBetween(start, end);
-  const delta = new Array(n).fill(0), moves = Array.from({ length: n }, () => []);
-  const add = (d, amount, name) => { const k = daysBetween(start, d); if (k >= 0 && k < n) { delta[k] += amount; moves[k].push({ name, amount: round(amount) }); } };
+  // A day's change for each kind of money: in (income and events in), bills, budgets, buffers.
+  const delta = { in: new Array(n).fill(0), bills: new Array(n).fill(0), budgets: new Array(n).fill(0), buffers: new Array(n).fill(0) };
+  const moves = Array.from({ length: n }, () => []);
+  const add = (d, kind, amount, name) => { const k = daysBetween(start, d); if (k >= 0 && k < n) { delta[kind][k] += amount; moves[k].push({ name, amount: round(kind === 'in' ? amount : -amount) }); } };
   for (const item of (plan.items || []).filter(i => counts(i, { includeProposed }) && !exclude?.has(i.id))) {
-    const sign = isOut(item) ? -1 : 1;
+    const kind = isOut(item) ? spendKind(item) : 'in';
     const list = payments(plan, item, start, end);
-    if (list) { for (const pm of list) if (!settled(pm.status)) add(pm.date, sign * pm.amount, item.name); }
-    else { const perDay = monthly(item) / DAYS_PER_MONTH; for (let k = 0; k < n; k++) delta[k] += sign * perDay; }
+    if (list) { for (const pm of list) if (!settled(pm.status)) add(pm.date, kind, pm.amount, item.name); }
+    else { const perDay = monthly(item) / DAYS_PER_MONTH; for (let k = 0; k < n; k++) delta[kind][k] += perDay; }
   }
-  for (const e of (plan.events || []).filter(e => e.status === 'confirmed')) add(e.date, e.direction === 'in' ? e.amount : -e.amount, e.name);
-  let bal = balanceToday(plan, start, { exclude, includeProposed }).amount;
-  return delta.map((d, k) => { bal += d; return { date: addDays(start, k), balance: round(bal), moves: moves[k] }; });
+  for (const e of (plan.events || []).filter(e => e.status === 'confirmed')) add(e.date, e.direction === 'in' ? 'in' : 'bills', e.amount, e.name);
+  const start0 = balanceToday(plan, start, { exclude, includeProposed }).amount;
+  let all = start0, bills = start0, budgets = start0;
+  return delta.in.map((inn, k) => {
+    bills += inn - delta.bills[k]; budgets += inn - delta.bills[k] - delta.budgets[k]; all += inn - delta.bills[k] - delta.budgets[k] - delta.buffers[k];
+    return { date: addDays(start, k), balance: round(all), bills: round(bills), budgets: round(budgets), moves: moves[k] };
+  });
 }
 
 /**
@@ -340,16 +358,21 @@ export function answers(plan, from = today(), opts = {}) {
   const mustCount = must ? must.items.reduce((n, i) => n + i.payments.filter(pm => !settled(pm.status)).length, 0) : 0;
   const hasAccounts = (plan.accounts || []).some(a => a.status === 'confirmed');
   // The lowest point is found day by day, so a dip between paydays inside a week isn't hidden by the week's total.
-  let lowest = null;
+  // Lowest points, found day by day: on the true balance (bills only) and all in (with budgets, and buffers if chosen).
   const days = dailyBalances(plan, rows, opts) || [];
-  for (const d of days) if (!lowest || d.balance < lowest.balance) lowest = { balance: d.balance, date: d.date };
-  if (lowest) {
-    lowest.index = rows.findIndex(r => lowest.date >= r.start && lowest.date < r.end);
-    lowest.label = new Date(lowest.date + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  } else rows.forEach((r, i) => { if (!lowest || r.balance < lowest.balance) lowest = { balance: r.balance, index: i, label: r.label }; });
+  const second = secondIncludes(plan) === 'budgets' ? 'budgets' : 'balance';
+  const lowestOf = key => {
+    let low = null;
+    for (const d of days) if (!low || d[key] < low.balance) low = { balance: d[key], date: d.date };
+    if (!low) return null;
+    low.index = rows.findIndex(r => low.date >= r.start && low.date < r.end);
+    low.label = new Date(low.date + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    return low;
+  };
+  const lowest = lowestOf('bills'), lowestAll = lowestOf(second);
   const couldStop = (plan.items || []).filter(i => i.tier === 'cancel' && counts(i) && !opts.exclude?.has(i.id)).reduce((s, i) => s + monthly(i), 0);
   const stopped = (plan.items || []).filter(i => opts.exclude?.has(i.id)).reduce((s, i) => s + monthly(i), 0);
-  return { rows, mustNow: must?.total || 0, mustCount, firstLabel: first.label, hasAccounts, lowest: hasAccounts ? lowest : null, couldStop: round(couldStop), stopped: round(stopped) };
+  return { rows, mustNow: must?.total || 0, mustCount, firstLabel: first.label, hasAccounts, lowest: hasAccounts ? lowest : null, lowestAll: hasAccounts ? lowestAll : null, couldStop: round(couldStop), stopped: round(stopped) };
 }
 
 export const round = n => Math.round(n * 100) / 100;

@@ -1,7 +1,7 @@
 // HTML for frames and cards. Every value that came from a person, a file or an assistant goes through esc().
 
 import { esc, money } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, monthly, project, runway, describeRunway, stability, counts, answers, payCycle, liquid, owed, dailyBalances, balanceToday, checks } from './engine.js';
+import { FREQUENCIES, HORIZONS, monthly, project, runway, describeRunway, stability, counts, answers, payCycle, liquid, owed, dailyBalances, balanceToday, checks, secondIncludes } from './engine.js';
 import { TIERS, tierById, ACCOUNT_TYPES, SOURCES } from './model.js';
 import { BOARD_COL_W, BOARD_GUTTER_W } from './layout.js';
 
@@ -193,24 +193,28 @@ const signed = v => (v < 0 ? '−' : '+') + money(Math.abs(Math.round(v))).repla
  * dots, label, hover marker and tap targets are placed in percentages so they never get squashed.
  * Every point (with its date, balance and what moved it) is in data-points for the hover read-out (app.js).
  */
-function balanceLine(rows, { id, height = 76, label = true, days = null }) {
+function balanceLine(rows, { id, height = 76, label = true, days = null, second = 'all' }) {
   const n = rows.length, VW = n * 100;
+  // v: the true balance (bills only). w: all in (with budgets, and buffers if chosen) - drawn lighter.
+  const dayAll = d => (second === 'budgets' ? d.budgets : d.balance), rowAll = r => (second === 'budgets' ? r.balanceBudgets : r.balance);
   let pts;
   if (days) {
-    pts = [{ f: 0, v: rows[0].opening, t: 'Today, before anything goes out', m: '' }];
+    pts = [{ f: 0, v: rows[0].openingBills, w: rows[0].opening, t: 'Today, before anything goes out', m: '' }];
     for (const d of days) {
       const i = rows.findIndex(r => d.date >= r.start && d.date < r.end), r = rows[i];
       const len = Math.max(1, (Date.parse(r.end) - Date.parse(r.start)) / 864e5), k = (Date.parse(d.date) - Date.parse(r.start)) / 864e5;
       const moves = d.moves.slice(0, 3).map(m => `${m.name} ${signed(m.amount)}`).join(' · ') + (d.moves.length > 3 ? ` · and ${d.moves.length - 3} more` : '');
-      pts.push({ f: (i + (k + 1) / len) / n, v: d.balance, t: fmtShort(d.date), m: moves });
+      pts.push({ f: (i + (k + 1) / len) / n, v: d.bills, w: dayAll(d), t: fmtShort(d.date), m: moves });
     }
   } else {
-    pts = [{ f: 0, v: rows[0].opening, t: 'Today', m: '' }, ...rows.map((r, i) => ({ f: (i + 0.5) / n, v: r.balance, t: `End of ${r.label}`, m: `In ${signed(r.in)} · Out ${signed(-r.out)}` }))];
+    pts = [{ f: 0, v: rows[0].openingBills, w: rows[0].opening, t: 'Today', m: '' }, ...rows.map((r, i) => ({ f: (i + 0.5) / n, v: r.balanceBills, w: rowAll(r), t: `End of ${r.label}`, m: `In ${signed(r.in)} · Out ${signed(-r.out)}` }))];
   }
-  const vals = pts.map(p => p.v), max = Math.max(0, ...vals), min = Math.min(0, ...vals), pad = 12;
-  const y = v => pad + (max === min ? 0.5 : (max - v) / (max - min)) * (height - pad * 2);
+  const both = pts.some(p => Math.abs(p.w - p.v) >= 0.5);
+  const vals = pts.flatMap(p => [p.v, p.w]), max = Math.max(0, ...vals), min = Math.min(0, ...pts.map(p => p.v), 0), minAll = Math.min(0, ...vals), pad = 12;
+  const y = v => pad + (max === minAll ? 0.5 : (max - v) / (max - minAll)) * (height - pad * 2);
   // Day by day, the balance holds flat through the day and steps at its end, so draw steps rather than slopes.
-  const line = pts.map((p, i) => i === 0 ? `M0,${y(p.v).toFixed(1)}` : days ? `H${(p.f * VW).toFixed(1)} V${y(p.v).toFixed(1)}` : `L${(p.f * VW).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  const path = key => pts.map((p, i) => i === 0 ? `M0,${y(p[key]).toFixed(1)}` : days ? `H${(p.f * VW).toFixed(1)} V${y(p[key]).toFixed(1)}` : `L${(p.f * VW).toFixed(1)},${y(p[key]).toFixed(1)}`).join(' ');
+  const line = path('v'), lineAll = both ? path('w') : '';
   const zero = y(0), endX = (days ? 1 : pts.at(-1).f) * VW;
   const area = `${line} L${endX.toFixed(1)},${zero.toFixed(1)} L0,${zero.toFixed(1)} Z`;
   let low = 1; pts.forEach((p, i) => { if (i && p.v < pts[low].v) low = i; });
@@ -218,7 +222,8 @@ function balanceLine(rows, { id, height = 76, label = true, days = null }) {
   const lowLabel = `Lowest: ${balWords(lp.v)}`;
   const anchor = lp.f > 0.85 ? 'end' : lp.f < 0.15 ? 'start' : 'middle';
   const pct = f => (f * 100).toFixed(3) + '%';
-  const data = pts.map(p => ({ x: +p.f.toFixed(5), y: +y(p.v).toFixed(1), b: balWords(p.v), short: p.v < 0, t: p.t, m: p.m }));
+  const allWord = second === 'budgets' ? 'after budgets' : 'all in';
+  const data = pts.map(p => ({ x: +p.f.toFixed(5), y: +y(p.v).toFixed(1), y2: both ? +y(p.w).toFixed(1) : null, b: balWords(p.v), a: both ? `${balWords(p.w)} ${allWord}` : '', short: p.v < 0, t: p.t, m: p.m }));
   return `<div class="fc-balance" style="height:${height}px" data-points="${esc(JSON.stringify(data))}" role="img"
       aria-label="Balance from ${esc(money(Math.round(pts[0].v)))} today to ${esc(balWords(pts.at(-1).v))}. ${esc(lowLabel)}, ${esc(lp.t)}.">
     <svg class="fc-balance__shape" viewBox="0 0 ${VW} ${height}" preserveAspectRatio="none" width="100%" height="${height}" aria-hidden="true">
@@ -226,6 +231,7 @@ function balanceLine(rows, { id, height = 76, label = true, days = null }) {
         <clipPath id="below-${esc(id)}"><rect x="0" y="${zero.toFixed(1)}" width="${VW}" height="${height}"/></clipPath></defs>
       ${min < 0 ? `<path d="${area}" fill="url(#hatch-${esc(id)})" clip-path="url(#below-${esc(id)})" class="fc-balance__below"/>` : ''}
       <line x1="0" x2="${VW}" y1="${zero.toFixed(1)}" y2="${zero.toFixed(1)}" class="fc-balance__zero" vector-effect="non-scaling-stroke"/>
+      ${lineAll ? `<path d="${lineAll}" class="fc-balance__line fc-balance__line--all" fill="none" vector-effect="non-scaling-stroke"/>` : ''}
       <path d="${line}" class="fc-balance__line" fill="none" vector-effect="non-scaling-stroke"/>
     </svg>
     <svg class="fc-balance__marks" width="100%" height="${height}" aria-hidden="true">
@@ -233,7 +239,7 @@ function balanceLine(rows, { id, height = 76, label = true, days = null }) {
       <g class="fc-balance__today"><circle cx="4" cy="${y(pts[0].v).toFixed(1)}" r="4"/></g>
       <g class="fc-balance__low"><circle cx="${pct(lp.f)}" cy="${y(lp.v).toFixed(1)}" r="5"/>${label ? `<text x="${pct(lp.f)}" y="${Math.min(height - 3, y(lp.v) + 18).toFixed(1)}" text-anchor="${anchor}">${esc(lowLabel)}</text>` : ''}</g>
     </svg>
-    <div class="fc-balance__hover" hidden aria-hidden="true"><span class="fc-balance__guide"></span><span class="fc-balance__dot"></span><span class="fc-balance__tip"><strong></strong><span></span><small></small></span></div>
+    <div class="fc-balance__hover" hidden aria-hidden="true"><span class="fc-balance__guide"></span><span class="fc-balance__dot"></span><span class="fc-balance__dot fc-balance__dot--all"></span><span class="fc-balance__tip"><strong></strong><em></em><span></span><small></small></span></div>
   </div>`;
 }
 
@@ -244,7 +250,8 @@ function answerStrip(plan, frame, ctx, cycle) {
   const lowest = !a.hasAccounts
     ? `<button class="fc-answer" data-act="addAccount"><span class="fc-answer__q">Lowest point</span><strong>Add your accounts</strong><small>to see your balance week by week</small></button>`
     : `<button class="fc-answer" data-act="breakdown" data-col="${a.lowest.index}" ${a.lowest.balance < 0 ? 'data-tight="true"' : ''}><span class="fc-answer__q">Lowest point</span>
-        <strong>${a.lowest.balance < 0 ? `${abs(a.lowest.balance)} short` : `${esc(money(Math.round(a.lowest.balance)))} left`}</strong><small>${esc(a.lowest.label)}${a.lowest.balance < 0 ? ' · the tightest point' : ''}</small></button>`;
+        <strong>${a.lowest.balance < 0 ? `${abs(a.lowest.balance)} short` : `${esc(money(Math.round(a.lowest.balance)))} left`}</strong><small>${esc(a.lowest.label)}${a.lowest.balance < 0 ? ' · the tightest point' : ''}</small>
+        ${a.lowestAll && Math.abs(a.lowestAll.balance - a.lowest.balance) >= 0.5 ? `<small class="fc-answer__all">${secondIncludes(plan) === 'budgets' ? 'After budgets' : 'All in'}: ${a.lowestAll.balance < 0 ? `${abs(a.lowestAll.balance)} short` : `${esc(money(Math.round(a.lowestAll.balance)))} left`}, ${esc(a.lowestAll.label)}</small>` : ''}</button>`;
   const preview = ctx.whatIf?.size ? `<div class="fc-preview" role="status">
       <p><strong>Previewing without ${ctx.whatIf.size} ${ctx.whatIf.size === 1 ? 'thing' : 'things'}:</strong> ${esc(money(Math.round(a.stopped)))} a month back${a.lowest ? `, lowest point ${a.lowest.balance < 0 ? abs(a.lowest.balance) + ' short' : esc(money(Math.round(a.lowest.balance))) + ' left'}` : ''}.</p>
       <button class="fc-mini fc-mini--solid" data-act="whatIfApply">Cancel them for real</button><button class="fc-mini" data-act="whatIfClear">Stop previewing</button></div>` : '';
@@ -298,13 +305,18 @@ function boardFrame(frame, plan, pos, ctx) {
   };
   const moreBtn = (n, i, p) => `<button class="fc-board__more" data-act="expandCol" data-col="${i}" aria-expanded="false" aria-label="Show ${n} more in ${esc(p.label)}">+${n} more</button>`;
   const totalBtn = (total, i, tier, p) => `<button class="fc-board__total" data-act="breakdown" data-col="${i}" data-tier="${tier}" aria-label="What makes up ${esc(money(Math.round(total)))} of ${esc(tierById(tier).label)} in ${esc(p.label)}">${esc(money(Math.round(total)))}</button>`;
-  const balanceText = p => !hasAccounts ? '' : `<span class="fc-board__bal" ${p.balance < 0 ? 'data-short="true"' : ''}>${p.balance < 0
-    ? `<span class="nb-status nb-status--now nb-status--sm" aria-hidden="true"></span>${abs(p.balance)} short` : `${esc(money(Math.round(p.balance)))} left`}</span>`;
+  const second = secondIncludes(plan), allOf = p => (second === 'budgets' ? p.balanceBudgets : p.balance);
+  const extra = p => p.outBudgets + (second === 'all' ? p.outBuffers : 0);
+  // The true balance (bills only) in bold; all in (with budgets, and buffers if chosen) lighter beneath.
+  const balanceText = p => !hasAccounts ? '' : `<span class="fc-board__bal" ${p.balanceBills < 0 ? 'data-short="true"' : ''}>${p.balanceBills < 0
+    ? `<span class="nb-status nb-status--now nb-status--sm" aria-hidden="true"></span>${abs(p.balanceBills)} short` : `${esc(money(Math.round(p.balanceBills)))} left`}</span>
+    ${Math.abs(allOf(p) - p.balanceBills) >= 0.5 || extra(p) ? `<span class="fc-board__bal fc-board__bal--all" ${allOf(p) < 0 ? 'data-short="true"' : ''} title="If ${esc(money(Math.round(p.balanceBills - allOf(p))))} of ${second === 'budgets' ? 'budgets' : 'budgets and buffers'} is spent from today to the end of ${esc(p.label)}">
+      ${allOf(p) < 0 ? `${abs(allOf(p))} short` : `${esc(money(Math.round(allOf(p))))} left`} <small>${second === 'budgets' ? 'after budgets' : 'all in'}</small></span>` : ''}`;
   const netBtn = (p, i) => `<button class="fc-board__net" data-act="breakdown" data-col="${i}" aria-label="Everything in ${esc(p.label)}">${p.net >= 0 ? '+' : '−'}${abs(p.net)}</button>`;
 
-  const sum = (p, i) => !hasAccounts ? netBtn(p, i) : `<button class="fc-board__sum" data-act="breakdown" data-col="${i}" aria-label="${esc(p.label)}: start ${esc(money(Math.round(p.opening)))}, in ${esc(money(Math.round(p.in)))}, out ${esc(money(Math.round(p.out)))}">
-      <span><small>${i === 0 ? 'Now' : 'Start'}</small>${p.opening < 0 ? '−' : ''}${abs(p.opening)}</span>
-      ${p.in ? `<span><small>In</small>+${abs(p.in)}</span>` : ''}${p.out ? `<span><small>Out</small>−${abs(p.out)}</span>` : ''}</button>`;
+  const sum = (p, i) => !hasAccounts ? netBtn(p, i) : `<button class="fc-board__sum" data-act="breakdown" data-col="${i}" aria-label="${esc(p.label)}: start ${esc(money(Math.round(p.openingBills)))}, in ${esc(money(Math.round(p.in)))}, bills out ${esc(money(Math.round(p.outBills)))}${extra(p) ? `, budgets${second === 'all' ? ' and buffers' : ''} ${esc(money(Math.round(extra(p))))}` : ''}">
+      <span><small>${i === 0 ? 'Now' : 'Start'}</small>${p.openingBills < 0 ? '−' : ''}${abs(p.openingBills)}</span>
+      ${p.in ? `<span><small>In</small>+${abs(p.in)}</span>` : ''}${p.outBills ? `<span><small>Out</small>−${abs(p.outBills)}</span>` : ''}</button>`;
   // ---- phone: a week agenda, one card per period ----
   if (cls === 'mobile') {
     const cards = rows.map((p, i) => {
@@ -322,7 +334,7 @@ function boardFrame(frame, plan, pos, ctx) {
         ${expanded?.has(i) && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" aria-expanded="true">Show less</button>` : ''}
       </article>`;
     }).join('');
-    return shell(frame, `${strip}${hasAccounts ? balanceLine(rows, { id: frame.id, height: 72, days }) : ''}<div class="fc-agenda">${cards}</div>${empty}`, { pos, extraHead: seg });
+    return shell(frame, `${strip}${hasAccounts ? balanceLine(rows, { id: frame.id, height: 72, days, second }) : ''}<div class="fc-agenda">${cards}</div>${empty}`, { pos, extraHead: seg });
   }
 
   // ---- table: tier rows × period columns ----
@@ -341,7 +353,7 @@ function boardFrame(frame, plan, pos, ctx) {
   const grid = `${strip}
     <div class="fc-board__scroll"><div class="fc-board" role="table" aria-label="${esc(frameTitle(frame))}" style="grid-template-columns:${BOARD_GUTTER_W}px repeat(${rows.length}, minmax(${BOARD_COL_W}px, 1fr))">
       <div class="fc-board__corner" role="columnheader">${accountsCorner(plan)}</div>${rows.map(head).join('')}
-      ${hasAccounts ? `<div class="fc-board__gutter fc-board__gutter--balance" role="rowheader"><span>Balance</span></div><div class="fc-board__balance" role="cell">${balanceLine(rows, { id: frame.id, days })}</div>` : ''}
+      ${hasAccounts ? `<div class="fc-board__gutter fc-board__gutter--balance" role="rowheader"><span>Balance</span></div><div class="fc-board__balance" role="cell">${balanceLine(rows, { id: frame.id, days, second })}</div>` : ''}
       ${TIER_ROWS.map((tid, r) => `<div class="fc-board__gutter" role="rowheader"><button data-act="drawer" data-tier="${tid}" aria-label="All of ${esc(tierById(tid).label)}">${esc(tierById(tid).label)}</button></div>${rows.map((p, i) => cell(p, i, tid, r)).join('')}`).join('')}
       <div class="fc-board__gutter" role="rowheader"><span>Coming up</span></div>${rows.map(eventCell).join('')}
     </div></div>${empty}`;
