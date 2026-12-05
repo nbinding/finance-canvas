@@ -29,7 +29,7 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
   - Moving frames on one device class never disturbs another. Use *View → Layout for…* to preview the tablet or phone layout on a big screen.
 - **The Weeks come first.** The 13-week board opens first and runs full width.
   - **Answer strip:** must pay this week, the lowest point ahead, and what could stop. Each answer opens its working.
-  - **Balance line:** week by week, with today marked, the lowest point labelled, and anything below zero hatched.
+  - **Balance line:** day by day on Weeks and Months, so dips between paydays show, with today marked, the lowest point labelled, and anything below zero hatched. Hover over it, or drag a finger along it, to read any day's balance and what went in or out.
   - **Columns:** Monday-to-Sunday weeks, or pay periods running payday to payday (board menu → Columns).
   - **Zoom:** the same board zooms out to Months, Years and Lifetime.
   - **Phones** get a week agenda: one card per week.

@@ -1243,6 +1243,32 @@ worldEl.addEventListener('keydown', e => {
   commit(p => { const r = p.layouts[state.cls][id]; r.x += d[0]; r.y += d[1]; settle(p, id); });
 });
 
+// ---------- balance line read-out: hover (or drag a finger) to see the balance on any day ----------
+let tipHide;
+function balanceAt(e) {
+  const wrap = e.target.closest?.('.fc-balance[data-points]');
+  document.querySelectorAll('.fc-balance__hover:not([hidden])').forEach(h => { if (!wrap || !wrap.contains(h)) h.hidden = true; });
+  if (!wrap) return;
+  const pts = wrap._pts ||= JSON.parse(wrap.dataset.points);
+  const r = wrap.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+  // The day whose step is under the pointer: the first point at or to the right of it.
+  let k = pts.findIndex(p => p.x >= f - 1e-6); if (k < 0) k = pts.length - 1;
+  const p = pts[k], hover = wrap.querySelector('.fc-balance__hover');
+  hover.hidden = false;
+  hover.style.setProperty('--x', (p.x * 100) + '%'); hover.style.setProperty('--y', p.y + 'px');
+  hover.dataset.side = p.x > 0.7 ? 'left' : 'right';
+  hover.classList.toggle('is-short', p.short);
+  const [strong, line, small] = hover.querySelector('.fc-balance__tip').children;
+  strong.textContent = p.b; line.textContent = p.t; small.textContent = p.m;
+  clearTimeout(tipHide);
+  if (e.pointerType === 'touch') tipHide = setTimeout(() => { hover.hidden = true; }, 2500);
+}
+worldEl.addEventListener('pointermove', balanceAt);
+worldEl.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && e.target.closest('.fc-balance')) balanceAt(e); });
+worldEl.addEventListener('pointerleave', () => document.querySelectorAll('.fc-balance__hover').forEach(h => { h.hidden = true; }));
+// A finger on the line reads it; it doesn't open the breakdown (the column headers do that).
+worldEl.addEventListener('click', e => { if (e.target.closest('.fc-balance') && e.pointerType === 'touch') e.stopPropagation(); }, true);
+
 let noteTimer;
 worldEl.addEventListener('input', e => {
   const id = e.target.dataset.note;

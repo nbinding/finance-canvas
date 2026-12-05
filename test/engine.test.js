@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addMonths, occurrences, amountIn, monthly, runway, describeRunway, stability, periods, project, liquid, payCycle, answers } from '../src/engine.js';
+import { addDays, addMonths, occurrences, amountIn, monthly, runway, describeRunway, stability, periods, project, liquid, payCycle, answers, dailyBalances } from '../src/engine.js';
 
 const item = o => ({ id: 'x', name: 'x', amount: 100, frequency: 'monthly', tier: 'must', status: 'confirmed', ...o });
 const plan = o => ({ settings: { inflation: 0 }, accounts: [], items: [], events: [], ...o });
@@ -148,10 +148,29 @@ test('what-if exclusions and the three answers', () => {
   const a = answers(p, '2026-12-05');
   assert.equal(a.mustNow, 0, 'nothing must-pay this (partial) week');
   assert.equal(a.lowest.balance, 500 - 900 - 40);
+  assert.equal(a.lowest.date, '2026-12-08');
   assert.equal(a.couldStop, 40);
   const b = answers(p, '2026-12-05', { exclude: new Set(['gym']) });
   assert.equal(b.lowest.balance, 500 - 900);
   assert.equal(b.couldStop, 0);
   assert.equal(b.stopped, 40);
   assert.equal(answers(plan({ items: p.items }), '2026-12-05').lowest, null, 'no lowest point without accounts');
+});
+
+test('daily balances land payments on their day and match the period totals', () => {
+  const p = plan({
+    accounts: [{ type: 'current', balance: 1000, status: 'confirmed' }],
+    items: [item({ id: 'rent', amount: 900, nextDate: '2026-12-09' }), item({ id: 'pay', amount: 1500, tier: 'income', nextDate: '2026-12-11' })],
+  });
+  const ps = periods('now', '2026-12-05');
+  const days = dailyBalances(p, ps);
+  assert.equal(days[0].date, '2026-12-05');
+  assert.equal(days.find(d => d.date === '2026-12-09').balance, 100);
+  assert.deepEqual(days.find(d => d.date === '2026-12-09').moves, [{ name: 'x', amount: -900 }]);
+  assert.equal(days.find(d => d.date === '2026-12-11').balance, 1600);
+  const rows = project(p, 'now', '2026-12-05');
+  for (const r of rows) assert.equal(days.find(d => d.date === addDays(r.end, -1)).balance, r.balance, 'last day of each week = week balance');
+  // The week ending 13 Dec ends at £1,600, but the lowest point was £100 on the 9th
+  assert.equal(answers(p, '2026-12-05').lowest.balance, 100);
+  assert.equal(dailyBalances(p, periods('five', '2026-12-05')), null, 'long periods have no daily line');
 });

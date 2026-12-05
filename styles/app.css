@@ -300,7 +300,17 @@ button.fc-bd__row:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
 .fc-balance__today circle { fill: var(--nb-surface); stroke: var(--nb-ink); stroke-width: 2; }
 .fc-balance__low circle { fill: var(--nb-ink); }
 .fc-balance__low text { fill: var(--nb-ink); font-size: 12px; font-weight: 600; }
-.fc-balance__col { fill: transparent; cursor: pointer; }
+.fc-balance__col { fill: transparent; cursor: crosshair; }
+/* Hover read-out: a guide line, a dot on the line and a label with that day's balance and what moved it. */
+.fc-balance__hover { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.fc-balance__guide { position: absolute; top: 0; bottom: 0; left: var(--x); width: 0; border-left: 1.5px dashed var(--nb-muted); }
+.fc-balance__dot { position: absolute; left: var(--x); top: var(--y); width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--nb-surface); box-shadow: inset 0 0 0 2.5px var(--fc-strong, var(--nb-accent)); }
+.fc-balance__hover.is-short .fc-balance__dot { box-shadow: inset 0 0 0 2.5px var(--nb-ink); background: var(--nb-ink); }
+.fc-balance__tip { position: absolute; top: 2px; left: var(--x); display: flex; flex-direction: column; gap: 1px; min-width: 120px; max-width: 260px; padding: 6px 10px; border-radius: var(--nb-radius-sm); background: var(--nb-ink); color: var(--nb-surface); font-size: var(--nb-text-xs); line-height: 1.35; box-shadow: 0 6px 18px rgb(0 0 0 / .2); transform: translateX(10px); white-space: normal; }
+.fc-balance__hover[data-side="left"] .fc-balance__tip { transform: translateX(calc(-100% - 10px)); }
+.fc-balance__tip strong { font-size: var(--nb-text-sm); font-variant-numeric: tabular-nums; }
+.fc-balance__tip small { opacity: .8; }
+.fc-balance__tip small:empty { display: none; }
 .fc-balance__col:hover { fill: color-mix(in srgb, var(--nb-accent) 12%, transparent); }
 .fc-board__head.is-current, .fc-board__cell.is-current { background: color-mix(in srgb, var(--nb-panel) 70%, transparent); }
 .fc-board__cell:focus-visible { outline: 3px solid var(--nb-ring); outline-offset: -3px; }

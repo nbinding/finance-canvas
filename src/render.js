@@ -1,7 +1,7 @@
 // HTML for frames and cards. Every value that came from a person, a file or an assistant goes through esc().
 
 import { esc, money } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, monthly, project, runway, describeRunway, stability, counts, answers, payCycle, liquid, owed } from './engine.js';
+import { FREQUENCIES, HORIZONS, monthly, project, runway, describeRunway, stability, counts, answers, payCycle, liquid, owed, dailyBalances } from './engine.js';
 import { TIERS, tierById, ACCOUNT_TYPES, SOURCES } from './model.js';
 import { BOARD_COL_W, BOARD_GUTTER_W } from './layout.js';
 
@@ -179,26 +179,45 @@ function chipFor(i, { col, tier }) {
     <span class="fc-chip__name">${esc(i.name)}</span>${changed ? '<span class="fc-chip__moved" aria-hidden="true">↷</span>' : ''}${i.parts ? `<small class="fc-chip__parts" aria-hidden="true">${i.parts}</small>` : ''}<b>${esc(money(Math.round(shown)))}</b></button>`;
 }
 
+const fmtShort = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const balWords = v => (v < 0 ? `${money(Math.abs(Math.round(v))).replace('−', '')} short` : `${money(Math.round(v))} left`);
+const signed = v => (v < 0 ? '−' : '+') + money(Math.abs(Math.round(v))).replace('−', '');
+
 /**
- * The running balance across the periods: today's marker, the lowest point, and anything below zero hatched (not red).
+ * The running balance: today's marker, the lowest point, and anything below zero hatched (not red).
+ * With `days` (Weeks and Months) it's drawn day by day, so dips between paydays show; otherwise one point per period.
  * Two layers, so it follows the columns however wide the board is: the line and hatching stretch to the width, while the
- * dots, label and tap targets are placed in percentages so they never get squashed.
+ * dots, label, hover marker and tap targets are placed in percentages so they never get squashed.
+ * Every point (with its date, balance and what moved it) is in data-points for the hover read-out (app.js).
  */
-function balanceLine(rows, { id, height = 76, label = true }) {
+function balanceLine(rows, { id, height = 76, label = true, days = null }) {
   const n = rows.length, VW = n * 100;
-  const pts = [{ f: 0, v: rows[0].opening }, ...rows.map((r, i) => ({ f: (i + 0.5) / n, v: r.balance }))];
+  let pts;
+  if (days) {
+    pts = [{ f: 0, v: rows[0].opening, t: 'Today, before anything goes out', m: '' }];
+    for (const d of days) {
+      const i = rows.findIndex(r => d.date >= r.start && d.date < r.end), r = rows[i];
+      const len = Math.max(1, (Date.parse(r.end) - Date.parse(r.start)) / 864e5), k = (Date.parse(d.date) - Date.parse(r.start)) / 864e5;
+      const moves = d.moves.slice(0, 3).map(m => `${m.name} ${signed(m.amount)}`).join(' · ') + (d.moves.length > 3 ? ` · and ${d.moves.length - 3} more` : '');
+      pts.push({ f: (i + (k + 1) / len) / n, v: d.balance, t: fmtShort(d.date), m: moves });
+    }
+  } else {
+    pts = [{ f: 0, v: rows[0].opening, t: 'Today', m: '' }, ...rows.map((r, i) => ({ f: (i + 0.5) / n, v: r.balance, t: `End of ${r.label}`, m: `In ${signed(r.in)} · Out ${signed(-r.out)}` }))];
+  }
   const vals = pts.map(p => p.v), max = Math.max(0, ...vals), min = Math.min(0, ...vals), pad = 12;
   const y = v => pad + (max === min ? 0.5 : (max - v) / (max - min)) * (height - pad * 2);
-  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${(p.f * VW).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
-  const zero = y(0);
-  const area = `${line} L${(pts.at(-1).f * VW).toFixed(1)},${zero.toFixed(1)} L0,${zero.toFixed(1)} Z`;
-  let low = 1; rows.forEach((r, i) => { if (r.balance < pts[low].v) low = i + 1; });
+  // Day by day, the balance holds flat through the day and steps at its end, so draw steps rather than slopes.
+  const line = pts.map((p, i) => i === 0 ? `M0,${y(p.v).toFixed(1)}` : days ? `H${(p.f * VW).toFixed(1)} V${y(p.v).toFixed(1)}` : `L${(p.f * VW).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  const zero = y(0), endX = (days ? 1 : pts.at(-1).f) * VW;
+  const area = `${line} L${endX.toFixed(1)},${zero.toFixed(1)} L0,${zero.toFixed(1)} Z`;
+  let low = 1; pts.forEach((p, i) => { if (i && p.v < pts[low].v) low = i; });
   const lp = pts[low];
-  const lowLabel = lp.v < 0 ? `Lowest: ${money(Math.abs(Math.round(lp.v))).replace('−', '')} short` : `Lowest: ${money(Math.round(lp.v))}`;
+  const lowLabel = `Lowest: ${balWords(lp.v)}`;
   const anchor = lp.f > 0.85 ? 'end' : lp.f < 0.15 ? 'start' : 'middle';
   const pct = f => (f * 100).toFixed(3) + '%';
-  return `<div class="fc-balance" style="height:${height}px" role="img"
-      aria-label="Balance from ${esc(money(Math.round(pts[0].v)))} today to ${esc(money(Math.round(pts.at(-1).v)))}. ${esc(lowLabel)}, ${esc(rows[low - 1].label)}.">
+  const data = pts.map(p => ({ x: +p.f.toFixed(5), y: +y(p.v).toFixed(1), b: balWords(p.v), short: p.v < 0, t: p.t, m: p.m }));
+  return `<div class="fc-balance" style="height:${height}px" data-points="${esc(JSON.stringify(data))}" role="img"
+      aria-label="Balance from ${esc(money(Math.round(pts[0].v)))} today to ${esc(balWords(pts.at(-1).v))}. ${esc(lowLabel)}, ${esc(lp.t)}.">
     <svg class="fc-balance__shape" viewBox="0 0 ${VW} ${height}" preserveAspectRatio="none" width="100%" height="${height}" aria-hidden="true">
       <defs><pattern id="hatch-${esc(id)}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></pattern>
         <clipPath id="below-${esc(id)}"><rect x="0" y="${zero.toFixed(1)}" width="${VW}" height="${height}"/></clipPath></defs>
@@ -207,10 +226,11 @@ function balanceLine(rows, { id, height = 76, label = true }) {
       <path d="${line}" class="fc-balance__line" fill="none" vector-effect="non-scaling-stroke"/>
     </svg>
     <svg class="fc-balance__marks" width="100%" height="${height}" aria-hidden="true">
-      ${rows.map((r, i) => `<rect class="fc-balance__col" x="${pct(i / n)}" y="0" width="${pct(1 / n)}" height="${height}" data-act="breakdown" data-col="${i}"><title>${esc(r.label)}: ${r.balance < 0 ? esc(abs(r.balance)) + ' short' : esc(money(Math.round(r.balance))) + ' left'}</title></rect>`).join('')}
+      ${rows.map((r, i) => `<rect class="fc-balance__col" x="${pct(i / n)}" y="0" width="${pct(1 / n)}" height="${height}" data-act="breakdown" data-col="${i}"></rect>`).join('')}
       <g class="fc-balance__today"><circle cx="4" cy="${y(pts[0].v).toFixed(1)}" r="4"/></g>
       <g class="fc-balance__low"><circle cx="${pct(lp.f)}" cy="${y(lp.v).toFixed(1)}" r="5"/>${label ? `<text x="${pct(lp.f)}" y="${Math.min(height - 3, y(lp.v) + 18).toFixed(1)}" text-anchor="${anchor}">${esc(lowLabel)}</text>` : ''}</g>
     </svg>
+    <div class="fc-balance__hover" hidden aria-hidden="true"><span class="fc-balance__guide"></span><span class="fc-balance__dot"></span><span class="fc-balance__tip"><strong></strong><span></span><small></small></span></div>
   </div>`;
 }
 
@@ -248,6 +268,7 @@ function boardFrame(frame, plan, pos, ctx) {
   const cycleItem = frame.cycle ? plan.items.find(i => i.id === frame.cycle) : null;
   const cycle = frame.horizon === 'now' ? payCycle(cycleItem) : null;
   const rows = project(plan, frame.horizon, from, { cycle, exclude: whatIf });
+  const days = dailyBalances(plan, rows, { exclude: whatIf });
   const detailed = frame.horizon === 'now' || frame.horizon === 'year';
   // Without any accounts the running balance starts at zero, so "short" would just be alarming noise.
   const hasAccounts = plan.accounts.some(a => a.status === 'confirmed');
@@ -289,7 +310,7 @@ function boardFrame(frame, plan, pos, ctx) {
         ${expanded?.has(i) && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" aria-expanded="true">Show less</button>` : ''}
       </article>`;
     }).join('');
-    return shell(frame, `${strip}${hasAccounts ? balanceLine(rows, { id: frame.id, height: 72 }) : ''}<div class="fc-agenda">${cards}</div>${empty}`, { pos, extraHead: seg });
+    return shell(frame, `${strip}${hasAccounts ? balanceLine(rows, { id: frame.id, height: 72, days }) : ''}<div class="fc-agenda">${cards}</div>${empty}`, { pos, extraHead: seg });
   }
 
   // ---- table: tier rows × period columns ----
@@ -308,7 +329,7 @@ function boardFrame(frame, plan, pos, ctx) {
   const grid = `${strip}
     <div class="fc-board__scroll"><div class="fc-board" role="table" aria-label="${esc(frameTitle(frame))}" style="grid-template-columns:${BOARD_GUTTER_W}px repeat(${rows.length}, minmax(${BOARD_COL_W}px, 1fr))">
       <div class="fc-board__corner" role="columnheader">${accountsCorner(plan)}</div>${rows.map(head).join('')}
-      ${hasAccounts ? `<div class="fc-board__gutter fc-board__gutter--balance" role="rowheader"><span>Balance</span></div><div class="fc-board__balance" role="cell">${balanceLine(rows, { id: frame.id })}</div>` : ''}
+      ${hasAccounts ? `<div class="fc-board__gutter fc-board__gutter--balance" role="rowheader"><span>Balance</span></div><div class="fc-board__balance" role="cell">${balanceLine(rows, { id: frame.id, days })}</div>` : ''}
       ${TIER_ROWS.map((tid, r) => `<div class="fc-board__gutter" role="rowheader"><button data-act="drawer" data-tier="${tid}" aria-label="All of ${esc(tierById(tid).label)}">${esc(tierById(tid).label)}</button></div>${rows.map((p, i) => cell(p, i, tid, r)).join('')}`).join('')}
       <div class="fc-board__gutter" role="rowheader"><span>Coming up</span></div>${rows.map(eventCell).join('')}
     </div></div>${empty}`;

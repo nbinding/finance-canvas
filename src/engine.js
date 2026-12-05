@@ -267,15 +267,42 @@ export function project(plan, horizon, from = today(), { cycle = null, exclude =
   });
 }
 
-/** The three answers for the Weeks: what must be paid now, the lowest point ahead, and what could stop. */
+/**
+ * The balance at the end of each day across a set of short periods, and what moved it. Dated payments land on their
+ * day (with one-off changes applied); items without a date are spread evenly; events land on their date.
+ * The last day of each period matches that period's balance in project().
+ */
+export function dailyBalances(plan, ps, { exclude = null } = {}) {
+  if (!ps.length || !ps.every(p => daysBetween(p.start, p.end) <= 92)) return null;
+  const start = ps[0].start, end = ps.at(-1).end, n = daysBetween(start, end);
+  const delta = new Array(n).fill(0), moves = Array.from({ length: n }, () => []);
+  const add = (d, amount, name) => { const k = daysBetween(start, d); if (k >= 0 && k < n) { delta[k] += amount; moves[k].push({ name, amount: round(amount) }); } };
+  for (const item of (plan.items || []).filter(i => counts(i) && !exclude?.has(i.id))) {
+    const sign = isOut(item) ? -1 : 1;
+    const list = payments(plan, item, start, end);
+    if (list) { for (const pm of list) if (!settled(pm.status)) add(pm.date, sign * pm.amount, item.name); }
+    else { const perDay = monthly(item) / DAYS_PER_MONTH; for (let k = 0; k < n; k++) delta[k] += sign * perDay; }
+  }
+  for (const e of (plan.events || []).filter(e => e.status === 'confirmed')) add(e.date, e.direction === 'in' ? e.amount : -e.amount, e.name);
+  let bal = liquid(plan);
+  return delta.map((d, k) => { bal += d; return { date: addDays(start, k), balance: round(bal), moves: moves[k] }; });
+}
+
+/** The three answers for the Weeks: what must be paid now, the lowest point ahead (to the day), and what could stop. */
 export function answers(plan, from = today(), opts = {}) {
   const rows = project(plan, 'now', from, opts);
   const first = rows[0];
   const must = first.tiers.must;
   const mustCount = must ? must.items.reduce((n, i) => n + i.payments.filter(pm => !settled(pm.status)).length, 0) : 0;
   const hasAccounts = (plan.accounts || []).some(a => a.status === 'confirmed');
+  // The lowest point is found day by day, so a dip between paydays inside a week isn't hidden by the week's total.
   let lowest = null;
-  rows.forEach((r, i) => { if (!lowest || r.balance < lowest.balance) lowest = { balance: r.balance, index: i, label: r.label }; });
+  const days = dailyBalances(plan, rows, opts) || [];
+  for (const d of days) if (!lowest || d.balance < lowest.balance) lowest = { balance: d.balance, date: d.date };
+  if (lowest) {
+    lowest.index = rows.findIndex(r => lowest.date >= r.start && lowest.date < r.end);
+    lowest.label = new Date(lowest.date + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  } else rows.forEach((r, i) => { if (!lowest || r.balance < lowest.balance) lowest = { balance: r.balance, index: i, label: r.label }; });
   const couldStop = (plan.items || []).filter(i => i.tier === 'cancel' && counts(i) && !opts.exclude?.has(i.id)).reduce((s, i) => s + monthly(i), 0);
   const stopped = (plan.items || []).filter(i => opts.exclude?.has(i.id)).reduce((s, i) => s + monthly(i), 0);
   return { rows, mustNow: must?.total || 0, mustCount, firstLabel: first.label, hasAccounts, lowest: hasAccounts ? lowest : null, couldStop: round(couldStop), stopped: round(stopped) };
