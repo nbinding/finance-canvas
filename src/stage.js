@@ -121,6 +121,8 @@ export function createStage({ stage, world, onView, getRect, onFrameMove, onFram
       if (mode === 'move') rect = { ...start, x: start.x + dx, y: start.y + dy };
       else rect = { ...start, w: Math.max(240, start.w + dx), h: Math.max(160, start.h + dy) };
       Object.assign(el.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px' });
+      // Boards size to their content; dragging them taller sets a minimum height instead.
+      if (mode === 'resize' && el.dataset.kind === 'board') el.style.minHeight = rect.h + 'px';
       if (mode === 'resize') onFrameResizing?.(id, rect);
     }, () => {
       el.classList.remove('is-moving', 'is-resizing');

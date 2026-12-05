@@ -161,31 +161,63 @@ export function pushDown(layout, frames, id) {
 }
 
 /**
- * Tidy up: keep the rows the person made, but line them up. Frames are grouped into rows by where they sit now,
- * each row is packed left to right from the left edge with even gaps, and rows stack with even gaps.
- * Returns the new layout and the reading order (row by row, left to right), which tablet and phone then follow.
+ * Skyline packing: place each frame, in order, at the highest free spot that fits inside `maxW` (leftmost on ties).
+ * Short frames slot into the space under tall neighbours, and every gap is exactly GAP, across and down.
  */
-export function tidy(layout, frames) {
-  const collapsed = new Set(frames.filter(f => f.collapsed).map(f => f.id));
-  const h = k => (collapsed.has(k) ? HEADER_H : layout[k].h);
-  const ids = frames.map(f => f.id).filter(k => layout[k]).sort((a, b) => layout[a].y - layout[b].y || layout[a].x - layout[b].x);
-  const rows = [];
-  for (const k of ids) {
-    const row = rows.at(-1);
-    // A frame belongs to the current row if its top is within half the height of the shorter of it and the row's first frame.
-    if (row && layout[k].y < layout[row[0]].y + Math.min(h(row[0]), h(k)) / 2) row.push(k);
-    else rows.push([k]);
-  }
-  const out = {}, order = [];
-  let y = 0;
-  for (const row of rows) {
-    row.sort((a, b) => layout[a].x - layout[b].x);
-    let x = 0, rowH = 0;
-    for (const k of row) {
-      out[k] = { ...layout[k], x, y };
-      x += layout[k].w + GAP; rowH = Math.max(rowH, h(k)); order.push(k);
+function skyline(items, maxW) {
+  let sky = [{ x: 0, w: maxW, y: 0 }];
+  const out = {};
+  for (const it of items) {
+    const w = Math.min(it.w, maxW);
+    let best = null;
+    for (const seg of sky) {
+      const x = seg.x;
+      if (x + w > maxW + 0.5) continue;
+      const y = Math.max(...sky.filter(s => s.x < x + w && s.x + s.w > x).map(s => s.y));
+      if (!best || y < best.y || (y === best.y && x < best.x)) best = { x, y };
     }
-    y += rowH + GAP;
+    if (!best) best = { x: 0, y: Math.max(...sky.map(s => s.y)) };
+    out[it.id] = { x: best.x, y: best.y };
+    // Raise the skyline under the new frame (and the gap to its right).
+    const top = best.y + it.h + GAP, from = best.x, to = Math.min(maxW, best.x + w + GAP);
+    const next = [];
+    for (const s of sky) {
+      if (s.x + s.w <= from || s.x >= to) { next.push(s); continue; }
+      if (s.x < from) next.push({ x: s.x, w: from - s.x, y: s.y });
+      if (s.x + s.w > to) next.push({ x: to, w: s.x + s.w - to, y: s.y });
+    }
+    next.push({ x: from, w: to - from, y: top });
+    sky = next.sort((a, b) => a.x - b.x);
   }
+  return out;
+}
+
+/**
+ * Tidy up: pack every frame tightly, in reading order, with even gaps, into a shape that matches the screen.
+ * Reading order comes from where frames sit now (top to bottom, then left to right), so the person's arrangement
+ * still decides what comes first. The packing width is chosen from a range of candidates to get the bounding box
+ * closest to `aspect` (screen width ÷ height) while wasting the least space. Returns the layout and reading order.
+ */
+export function tidy(layout, frames, { aspect = 16 / 9 } = {}) {
+  const byId = new Map(frames.map(f => [f.id, f]));
+  const ids = Object.keys(layout).filter(k => byId.has(k) && !byId.get(k).hidden)
+    .sort((a, b) => layout[a].y - layout[b].y || layout[a].x - layout[b].x);
+  const items = ids.map(k => ({ id: k, w: layout[k].w, h: byId.get(k).collapsed ? HEADER_H : layout[k].h }));
+  if (!items.length) return { layout: {}, order: [] };
+  const widest = Math.max(...items.map(i => i.w)), total = items.reduce((s, i) => s + i.w + GAP, 0);
+  const area = items.reduce((s, i) => s + (i.w + GAP) * (i.h + GAP), 0);
+  let best = null;
+  for (let k = 0; k <= 24; k++) {
+    const W = Math.round(widest + (Math.max(widest, total) - widest) * (k / 24));
+    const pos = skyline(items, W);
+    const w = Math.max(...items.map(i => pos[i.id].x + Math.min(i.w, W))), h = Math.max(...items.map(i => pos[i.id].y + i.h));
+    // Score: how far the shape is from the screen's, plus how much of the box is empty.
+    const shape = Math.abs(Math.log((w / h) / aspect)), waste = 1 - area / ((w + GAP) * (h + GAP));
+    const score = shape + waste * 1.5;
+    if (!best || score < best.score - 1e-9) best = { score, pos };
+  }
+  const out = {};
+  for (const it of items) out[it.id] = { ...layout[it.id], x: best.pos[it.id].x, y: best.pos[it.id].y };
+  const order = [...ids].sort((a, b) => out[a].y - out[b].y || out[a].x - out[b].x);
   return { layout: out, order };
 }

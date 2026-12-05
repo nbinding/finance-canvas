@@ -210,7 +210,9 @@ body.is-dragging-card { cursor: grabbing; user-select: none; }
 
 /* Boards size to their content, so opening a week grows the frame (app.js then moves frames below out of the way). */
 body:is([data-cls="ultrawide"], [data-cls="desktop"]) .fc-frame--board { height: auto !important; content-visibility: visible; }
-.fc-frame--board .fc-board__scroll { overflow-x: auto; overflow-y: hidden; }
+.fc-frame--board .fc-board__scroll { flex: 1; display: flex; flex-direction: column; overflow-x: auto; overflow-y: hidden; }
+/* When a board is dragged taller than its content, the rows share the extra height. */
+.fc-frame--board .fc-board { flex: 1; }
 .fc-board__cell.is-expanded, .fc-board__head.is-expanded { background: color-mix(in srgb, var(--nb-accent) 9%, transparent); }
 .fc-board__more, .fc-board__less { align-self: flex-start; min-height: 28px; padding: 2px 8px; border: 0; border-radius: var(--nb-radius-pill); background: none; box-shadow: inset 0 0 0 1.5px var(--nb-line); color: var(--nb-ink); font-size: var(--nb-text-xs); font-weight: 600; }
 .fc-board__more:hover, .fc-board__less:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }

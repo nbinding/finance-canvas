@@ -151,6 +151,7 @@ function cleanLayouts(raw = {}, frameIds) {
     for (const [fid, p] of Object.entries(src)) {
       if (!frameIds.has(fid) || !p) continue;
       out[cls][fid] = { x: coord(p.x), y: coord(p.y), w: Math.max(200, coord(p.w)), h: Math.max(120, coord(p.h)) };
+      if (p.minH) out[cls][fid].minH = Math.max(120, coord(p.minH));
     }
   }
   return out;

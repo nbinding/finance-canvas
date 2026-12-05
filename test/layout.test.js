@@ -53,13 +53,31 @@ test('pushDown moves overlapped frames below the grown one, and cascades', () =>
   assert.equal(layout.b.y, 324, 'input untouched');
 });
 
-test('tidy keeps rows, closes gaps and gives reading order', () => {
-  const frames = ['a', 'b', 'c', 'd'].map(id => ({ id }));
-  const layout = { a: { x: 37, y: 13, w: 300, h: 400 }, b: { x: 900, y: 60, w: 300, h: 400 }, c: { x: 410, y: 0, w: 200, h: 300 }, d: { x: 5, y: 700, w: 500, h: 200 } };
-  const { layout: out, order } = tidy(layout, frames);
-  assert.deepEqual(order, ['a', 'c', 'b', 'd']);
-  assert.deepEqual([out.a.x, out.c.x, out.b.x], [0, 324, 548]);
-  assert.ok([out.a, out.b, out.c].every(r => r.y === 0));
-  assert.equal(out.d.y, 424);
-  assert.equal(out.d.x, 0);
+test('tidy packs tightly with even gaps, keeps the first frame first, and follows the screen shape', () => {
+  const frames = 'abcdef'.split('').map(id => ({ id }));
+  const layout = {
+    a: { x: 0, y: 0, w: 1600, h: 900 },   // the Weeks
+    b: { x: 3000, y: 2000, w: 368, h: 560 },
+    c: { x: 37, y: 1500, w: 960, h: 232 },
+    d: { x: 900, y: 1700, w: 304, h: 240 },
+    e: { x: 10, y: 2500, w: 304, h: 600 },
+    f: { x: 2000, y: 2600, w: 304, h: 240 },
+  };
+  for (const aspect of [16 / 9, 32 / 9, 9 / 16]) {
+    const { layout: out, order } = tidy(layout, frames, { aspect });
+    assert.equal(order[0], 'a');
+    assert.deepEqual([out.a.x, out.a.y], [0, 0]);
+    const r = Object.values(out);
+    for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) {
+      const A = r[i], B = r[j];
+      const apartX = A.x + A.w + 24 <= B.x || B.x + B.w + 24 <= A.x, apartY = A.y + A.h + 24 <= B.y || B.y + B.h + 24 <= A.y;
+      assert.ok(apartX || apartY, `frames ${i} and ${j} closer than the gap`);
+    }
+    const w = Math.max(...r.map(x => x.x + x.w)), h = Math.max(...r.map(x => x.y + x.h));
+    const used = r.reduce((s, x) => s + x.w * x.h, 0) / (w * h);
+    assert.ok(used > 0.55, `uses at least 55% of the box at aspect ${aspect.toFixed(2)} (got ${used.toFixed(2)})`);
+  }
+  const wide = tidy(layout, frames, { aspect: 32 / 9 }).layout, tall = tidy(layout, frames, { aspect: 9 / 16 }).layout;
+  const ratio = L => { const r = Object.values(L); return Math.max(...r.map(x => x.x + x.w)) / Math.max(...r.map(x => x.y + x.h)); };
+  assert.ok(ratio(wide) > ratio(tall), 'a wider screen gives a wider tidy');
 });

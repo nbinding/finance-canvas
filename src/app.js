@@ -98,10 +98,13 @@ function settle(p, id) { if (isSpatial(state.cls) && p.layouts[state.cls]?.[id])
 function tidyUp() {
   if (!isSpatial(state.cls)) { toast('Frames are already in order on this screen'); return; }
   commit(p => {
-    const { layout, order } = tidy(p.layouts[state.cls], p.frames);
+    // Pack for the visible stage (below the toolbar, above the dock), then fit it to the screen.
+    const aspect = stageEl.clientWidth / Math.max(200, stageEl.clientHeight - 200);
+    const { layout, order } = tidy(p.layouts[state.cls], p.frames, { aspect });
     p.layouts[state.cls] = layout;
     order.forEach((id, i) => { p.frames.find(f => f.id === id).order = i; });
   }, 'Tidied up');
+  requestAnimationFrame(() => fitAll());
 }
 
 // ---------- render ----------
@@ -209,7 +212,13 @@ const stage = createStage({
     p.layouts[state.cls][id] = snapRect(rect, others);
     settle(p, id);
   }),
-  onFrameResize: (id, rect) => commit(p => { p.layouts[state.cls][id] = { ...rect, w: Math.round(rect.w / GRID) * GRID, h: Math.round(rect.h / GRID) * GRID }; settle(p, id); }),
+  onFrameResize: (id, rect) => commit(p => {
+    const next = { ...rect, w: Math.round(rect.w / GRID) * GRID, h: Math.round(rect.h / GRID) * GRID };
+    // A board's height follows its content; what the person drags to becomes its minimum height.
+    if (p.frames.find(f => f.id === id)?.kind === 'board') next.minH = next.h; else delete next.minH;
+    p.layouts[state.cls][id] = next;
+    settle(p, id);
+  }),
   // While resizing, show the frames below moving out of the way.
   onFrameResizing: (id, rect) => {
     const pushed = pushDown({ ...state.plan.layouts[state.cls], [id]: rect }, state.plan.frames, id);

@@ -62,7 +62,7 @@ function listBody(items, frame, emptyText, addLabel, addAct) {
 // ---------- frames ----------
 function shell(frame, inner, { total = '', drop = '', pos, extraHead = '' } = {}) {
   const title = frameTitle(frame);
-  const style = pos ? `left:${pos.x}px;top:${pos.y}px;width:${pos.w}px;height:${pos.h}px` : '';
+  const style = pos ? `left:${pos.x}px;top:${pos.y}px;width:${pos.w}px;height:${pos.h}px${pos.minH ? `;min-height:${pos.minH}px` : ''}` : '';
   return `<section class="fc-frame fc-frame--${frame.kind}" id="f-${esc(frame.id)}" data-frame="${esc(frame.id)}" data-kind="${frame.kind}"
       ${frame.orientation ? `data-orientation="${frame.orientation}"` : ''} ${drop ? `data-drop="${drop}"` : ''} ${frame.collapsed ? 'data-collapsed="true"' : ''}
       role="region" aria-labelledby="ft-${esc(frame.id)}" style="${style}">
@@ -278,7 +278,7 @@ function boardFrame(frame, plan, pos, ctx) {
   const eventCell = (p, i) => `<div class="fc-board__cell${colClass(i)}" role="cell" data-r="${TIER_ROWS.length}" data-c="${i}" tabindex="-1">${p.events.map(e => `<span class="fc-chip fc-chip--event"><span class="fc-chip__name">${esc(e.name)}</span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</b></span>`).join('') || '<span class="fc-board__none">—</span>'}</div>`;
   const W = BOARD_COL_W * rows.length;
   const grid = `${strip}
-    <div class="fc-board__scroll"><div class="fc-board" role="table" aria-label="${esc(frameTitle(frame))}" style="grid-template-columns:${BOARD_GUTTER_W}px repeat(${rows.length}, ${BOARD_COL_W}px)">
+    <div class="fc-board__scroll"><div class="fc-board" role="table" aria-label="${esc(frameTitle(frame))}" style="grid-template-columns:${BOARD_GUTTER_W}px repeat(${rows.length}, minmax(${BOARD_COL_W}px, 1fr))">
       <div class="fc-board__corner" role="columnheader"><span class="nb-sr-only">Row</span></div>${rows.map(head).join('')}
       ${hasAccounts ? `<div class="fc-board__gutter fc-board__gutter--balance" role="rowheader"><span>Balance</span></div><div class="fc-board__balance" role="cell">${balanceLine(rows, { id: frame.id, width: W })}</div>` : ''}
       ${TIER_ROWS.map((tid, r) => `<div class="fc-board__gutter" role="rowheader"><button data-act="drawer" data-tier="${tid}" aria-label="All of ${esc(tierById(tid).label)}">${esc(tierById(tid).label)}</button></div>${rows.map((p, i) => cell(p, i, tid, r)).join('')}`).join('')}
