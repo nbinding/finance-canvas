@@ -1,11 +1,11 @@
 // Finance Canvas: the app. State, saving on this device, rendering, menus, dialogs, import and export.
 
 import { overlay, toast, copy, onHold, esc, money, amountWords, mark } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts } from './engine.js';
+import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween } from './engine.js';
 import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
 import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy } from './layout.js';
 import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
-import { frame as renderFrame, frameTitle, ICONS, per } from './render.js';
+import { frame as renderFrame, frameTitle, ICONS, per, card } from './render.js';
 import { createStage } from './stage.js';
 import { ASSISTANT_PROMPT } from './assistant.js';
 
@@ -30,6 +30,7 @@ const state = {
   periods: {},
   expanded: {},   // board id → Set of opened column indexes (view state, not saved)
   displaced: {},  // board id → { frame id: px pushed down } so frames can come back up when the board shrinks
+  whatIf: new Set(), // items switched off for a what-if preview (not saved until made real)
   history: [],
   saved: true,
 };
@@ -86,7 +87,7 @@ function ensureLayout(cls) {
   if (!isSpatial(cls)) return null;
   const plan = state.plan;
   const before = JSON.stringify(plan.layouts[cls] || null);
-  if (!plan.layouts[cls] || !Object.keys(plan.layouts[cls]).length) plan.layouts[cls] = arrange(plan, cls === 'ultrawide' ? 'panorama' : 'full', cls).layout;
+  if (!plan.layouts[cls] || !Object.keys(plan.layouts[cls]).length) plan.layouts[cls] = arrange(plan, cls === 'ultrawide' ? 'panorama' : 'weeks', cls).layout;
   const layout = fillMissing(plan, cls);
   if (JSON.stringify(layout) !== before) persist();
   return layout;
@@ -113,8 +114,8 @@ function render() {
   document.body.dataset.mode = state.mode;
   document.body.dataset.preview = state.override !== 'auto' && !spatial && deviceClass() !== state.cls ? state.cls : '';
   const layout = ensureLayout(state.cls);
-  const ctx = { cls: state.cls, mode: state.mode, periods: state.periods, expanded: state.expanded, from: today() };
-  const frames = [...plan.frames].sort((a, b) => a.order - b.order);
+  const ctx = { cls: state.cls, mode: state.mode, periods: state.periods, expanded: state.expanded, whatIf: state.whatIf, from: today() };
+  const frames = plan.frames.filter(f => !f.hidden).sort((a, b) => a.order - b.order);
   worldEl.innerHTML = frames.map(f => renderFrame(f, plan, spatial ? layout[f.id] : null, ctx)).join('');
   if (spatial) {
     const b = bounds(Object.values(layout));
@@ -179,7 +180,7 @@ function nextAction() {
   if (st.proposed) return { label: `Review ${st.proposed} ${st.proposed === 1 ? 'suggestion' : 'suggestions'}`, act: 'review' };
   if (!p.accounts.length) return { label: 'Add what’s in your accounts', act: 'addAccount' };
   if (!p.items.some(i => i.tier === 'income')) return { label: 'Add your money in', act: 'addItem', tier: 'income' };
-  if (!st.stable && p.items.some(i => i.tier === 'cancel' && i.status === 'confirmed')) return { label: 'Look at what could stop', act: 'gotoTier', tier: 'cancel' };
+  if (!st.stable && p.items.some(i => i.tier === 'cancel' && i.status === 'confirmed')) return { label: 'Look at what could stop', act: 'whatIf' };
   return { label: 'Save a copy of your plan', act: 'export' };
 }
 function renderDock() {
@@ -218,7 +219,7 @@ const stage = createStage({
       if (el) { el.style.top = r.y + 'px'; el.classList.toggle('is-pushed', r.y !== state.plan.layouts[state.cls][k].y); }
     }
   },
-  onCardDrop: (itemId, fromId, toId) => moveItem(itemId, fromId, toId),
+  onCardDrop: (source, target) => dropOn(source, target),
 });
 /** Zoom to show everything. On open, fit the width and start at the top instead, so text stays readable on desktop. */
 function fitAll({ start = false } = {}) {
@@ -237,23 +238,58 @@ function gotoFrame(id, { flash } = {}) {
   if (flash) { el.classList.add('is-flash'); setTimeout(() => el.classList.remove('is-flash'), 1400); }
 }
 
-function moveItem(itemId, fromId, toId) {
-  const p = state.plan, item = p.items.find(i => i.id === itemId);
-  const from = p.frames.find(f => f.id === fromId), to = p.frames.find(f => f.id === toId);
-  if (!item || !to) return;
-  if (to.kind === 'tier') {
-    if (item.tier === to.tier) return;
-    commit(pl => {
-      pl.items.find(i => i.id === itemId).tier = to.tier;
-      if (from?.kind === 'list') { const f = pl.frames.find(x => x.id === fromId); f.members = f.members.filter(m => m !== itemId); }
-    }, `Moved ${item.name} to ${tierById(to.tier).label}`);
-  } else if (to.kind === 'list') {
-    if (to.members.includes(itemId)) return;
-    commit(pl => {
-      pl.frames.find(x => x.id === toId).members.push(itemId);
-      if (from?.kind === 'list') { const f = pl.frames.find(x => x.id === fromId); f.members = f.members.filter(m => m !== itemId); }
-    }, `Added ${item.name} to ${frameTitle(to)}`);
+/** The projected periods of a board, as it's currently shown. */
+function boardRows(frameId) {
+  const f = state.plan.frames.find(x => x.id === frameId);
+  const cycle = f.horizon === 'now' ? payCycle(state.plan.items.find(i => i.id === f.cycle)) : null;
+  return project(state.plan, f.horizon, today(), { cycle, exclude: state.whatIf });
+}
+const changePayment = (pl, itemId, orig, patch) => {
+  const byDate = (pl.overrides ||= {})[itemId] ||= {};
+  const next = { ...byDate[orig], ...patch };
+  for (const k of Object.keys(next)) if (next[k] == null || (k === 'date' && next[k] === orig)) delete next[k];
+  if (Object.keys(next).length) byDate[orig] = next; else delete byDate[orig];
+  if (!Object.keys(byDate).length) delete pl.overrides[itemId];
+};
+
+/**
+ * Something was dropped. Cards and chips can land on a tier list (re-tier), a custom list (add to it), or a board cell:
+ * another row re-tiers the item; another week moves that one payment to the same weekday in the new week.
+ */
+function dropOn(source, target) {
+  const itemId = source.dataset.item, item = itemById(itemId);
+  if (!item) return;
+  const fromList = source.closest('.fc-frame[data-kind="list"]')?.dataset.frame;
+  if (target.matches('.fc-frame[data-drop]')) {
+    const to = state.plan.frames.find(f => f.id === target.dataset.frame);
+    if (to.kind === 'tier' && item.tier !== to.tier) return commit(pl => { pl.items.find(i => i.id === itemId).tier = to.tier; if (fromList) { const f = pl.frames.find(x => x.id === fromList); f.members = f.members.filter(m => m !== itemId); } }, `Moved ${item.name} to ${tierById(to.tier).label}`);
+    if (to.kind === 'list' && !to.members.includes(itemId)) return commit(pl => { pl.frames.find(x => x.id === to.id).members.push(itemId); if (fromList) { const f = pl.frames.find(x => x.id === fromList); f.members = f.members.filter(m => m !== itemId); } }, `Added ${item.name} to ${frameTitle(to)}`);
+    return;
   }
+  // A board cell (table or phone agenda)
+  const toTier = target.dataset.tier, toCol = Number(target.dataset.col);
+  const fromCol = source.dataset.col != null ? Number(source.dataset.col) : null;
+  const origs = (source.dataset.orig || '').split(',').filter(Boolean);
+  const frameId = target.closest('.fc-frame').dataset.frame;
+  const msgs = [];
+  let dateChange = null;
+  if (fromCol != null && toCol !== fromCol && source.closest('.fc-frame') === target.closest('.fc-frame')) {
+    if (origs.length !== 1) { toast('That week has more than one payment of this. Open it to move them one at a time.', 3500); return; }
+    const rows = boardRows(frameId), from = rows[fromCol], to = rows[toCol];
+    const pm = payments(state.plan, item, from.start, from.end)?.find(x => x.orig === origs[0]);
+    if (!pm) return;
+    const offset = Math.max(0, daysBetween(from.start, pm.date));
+    const date = [addDays(to.start, offset), addDays(to.end, -1)].sort()[0];
+    dateChange = { orig: origs[0], date };
+    msgs.push(`Moved ${item.name} to ${new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}. Remember to ask them to change the date.`);
+  }
+  const tierChange = toTier && toTier !== item.tier;
+  if (tierChange) msgs.push(`Moved ${item.name} to ${tierById(toTier).label}`);
+  if (!dateChange && !tierChange) return;
+  commit(pl => {
+    if (tierChange) pl.items.find(i => i.id === itemId).tier = toTier;
+    if (dateChange) changePayment(pl, itemId, dateChange.orig, { date: dateChange.date });
+  }, msgs.join(' '));
 }
 
 // ---------- menus ----------
@@ -303,6 +339,8 @@ function viewMenu(anchor) {
   openMenu(anchor, [
     { label: 'Tidy up', hint: 'Line up frames in the rows you’ve made', disabled: !spatial, run: tidyUp },
     { label: 'Appearance…', hint: 'Colour, light or dark', run: appearanceDialog },
+    ...(state.plan.frames.some(f => f.hidden) ? ['-', { heading: 'Show on the canvas' }, ...state.plan.frames.filter(f => f.hidden).sort((a, b) => a.order - b.order).map(f => ({
+      label: frameTitle(f), hint: f.kind === 'tier' ? 'A list of this row' : '', run: () => { commit(p => { p.frames.find(x => x.id === f.id).hidden = false; }); requestAnimationFrame(() => gotoFrame(f.id, { flash: true })); } }))] : []),
     '-',
     { heading: 'Start again from a layout' },
     ...Object.entries(TEMPLATES).map(([k, t]) => ({ label: t.label, hint: t.hint, run: () => applyTemplate(k) })),
@@ -325,7 +363,7 @@ function addMenu(anchor) {
     '-',
     { label: 'A list', hint: 'Group cards your own way', run: () => frameNameDialog(null, 'list') },
     { label: 'A note', run: () => addFrame({ kind: 'note', title: 'Note' }) },
-    { label: 'A horizon board', hint: 'Weeks, months or years across', run: () => addFrame({ kind: 'board', horizon: 'five' }) },
+    { label: 'Another board', hint: 'Weeks, months or years across', run: () => addFrame({ kind: 'board', horizon: 'year' }) },
     '-',
     { label: 'Suggestions from your AI assistant…', run: assistantDialog },
   ]);
@@ -340,11 +378,19 @@ function frameMenu(anchor, id) {
       { label: 'Run down', hint: 'Top to bottom', checked: f.orientation !== 'horizontal', run: () => setOrientation(f, 'vertical') },
       '-'] : []),
     ...(f.kind === 'board' ? [{ label: 'Show every item', hint: 'Open all columns', checked: !!f.showAll, run: () => commit(p => { const fr = p.frames.find(x => x.id === id); fr.showAll = !fr.showAll; delete state.expanded[id]; }) }, '-'] : []),
+    ...(f.kind === 'board' && f.horizon === 'now' ? [
+      { heading: 'Columns' },
+      { label: 'Weeks, Monday to Sunday', checked: !f.cycle, run: () => commit(p => { delete p.frames.find(x => x.id === id).cycle; delete state.expanded[id]; }) },
+      ...state.plan.items.filter(i => i.tier === 'income' && i.status === 'confirmed' && payCycle(i)).map(i => ({
+        label: `Pay periods: ${i.name}`, hint: `${FREQUENCIES[i.frequency].label[0].toUpperCase() + FREQUENCIES[i.frequency].label.slice(1)}, from payday to payday`, checked: f.cycle === i.id,
+        run: () => commit(p => { p.frames.find(x => x.id === id).cycle = i.id; delete state.expanded[id]; }, `Columns now run payday to payday`) })),
+      '-'] : []),
     { label: f.collapsed ? 'Expand' : 'Collapse', run: () => commit(p => { p.frames.find(x => x.id === id).collapsed = !f.collapsed; settle(p, id); }) },
     { label: 'Zoom to this', disabled: !spatial, run: () => gotoFrame(id) },
     { label: 'Earlier in reading order', disabled: idx === 0, run: () => reorder(id, -1) },
     { label: 'Later in reading order', disabled: idx === sorted.length - 1, run: () => reorder(id, 1) },
     ...(['list', 'note', 'board', 'events'].includes(f.kind) ? [{ label: 'Rename…', run: () => frameNameDialog(f) }] : []),
+    ...(['tier', 'runway', 'events'].includes(f.kind) ? ['-', { label: 'Hide', hint: 'Show it again from View', run: () => commit(p => { p.frames.find(x => x.id === id).hidden = true; for (const l of Object.values(p.layouts)) delete l[id]; }, `Hid ${frameTitle(f)}. Find it under View.`) }] : []),
     ...(['list', 'note', 'board'].includes(f.kind) ? ['-', { label: 'Remove', danger: true, run: () => commit(p => { p.frames = p.frames.filter(x => x.id !== id); for (const l of Object.values(p.layouts)) delete l[id]; }, `Removed ${frameTitle(f)}. ⌘Z to undo.`) }] : []),
   ]);
 }
@@ -413,7 +459,7 @@ function wireWords(form) {
 const lists = () => state.plan.frames.filter(f => f.kind === 'list');
 const sentence = s => (s ? (/[.!?]$/.test(s.trim()) ? s.trim() : s.trim() + '.') : '');
 
-function itemDialog(item, defaults = {}) {
+function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
   const isNew = !item;
   const it = item || cleanItem({ tier: defaults.tier || 'must', frequency: 'monthly', name: '' });
   const memberOf = new Set(lists().filter(l => l.members.includes(it.id)).map(l => l.id));
@@ -443,7 +489,7 @@ function itemDialog(item, defaults = {}) {
           ${field('Ends', `<input class="nb-input" type="date" name="endDate" value="${esc(it.endDate || '')}">`, 'For example, when maintenance or a loan stops.')}
           ${field('Notes', `<textarea class="nb-textarea" name="notes" rows="3">${esc(it.notes || '')}</textarea>`)}
         </div></details>
-      ${!isNew && it.tier !== 'income' && it.status === 'confirmed' ? `<details class="nb-disclosure"><summary>Cancelling this</summary>
+      ${!isNew && it.tier !== 'income' && it.status === 'confirmed' ? `<details class="nb-disclosure" ${openCancel ? 'open' : ''}><summary>Cancelling this</summary>
         <div class="nb-stack fc-small">
           <p>Check for a notice period or a minimum term first. Cancel with the company directly, in writing or email if you can, and keep the confirmation.</p>
           <p>For card subscriptions you can also ask your bank to stop future payments. Direct debits can be cancelled in your banking app.</p>
@@ -473,6 +519,21 @@ function itemDialog(item, defaults = {}) {
     const pd = e.target.closest('[data-do]')?.dataset.do;
     if (pd === 'addPart') { form.querySelector('.fc-parts__rows').insertAdjacentHTML('beforeend', partRow()); form.querySelector('.fc-parts__rows .fc-part:last-child input').focus(); partsSum(); return; }
     if (pd === 'removePart') { e.target.closest('.fc-part').remove(); partsSum(); return; }
+    if (pd === 'splitPart') {
+      const part = it.parts.find(x => x.id === e.target.closest('.fc-part').dataset.part);
+      if (!part) return;
+      const created = cleanItem({ name: part.name, amount: part.amount, frequency: it.frequency, nextDate: it.nextDate, tier: it.tier === 'nice' ? 'cancel' : it.tier, notes: `Split out of ${it.name}. It’s still paid through that bill until you change it.` });
+      close();
+      commit(pl => {
+        const parent = pl.items.find(x => x.id === it.id);
+        parent.parts = parent.parts.filter(x => x.id !== part.id);
+        if (!parent.parts.length) delete parent.parts;
+        parent.amount = Math.round((parent.amount - part.amount) * 100) / 100;
+        pl.items.push(created);
+      }, `${part.name} is now its own item. Choose its row.`);
+      setTimeout(() => itemDialog(itemById(created.id)), 250);
+      return;
+    }
     if (pd === 'useParts') { const sum = [...form.querySelectorAll('[name="partAmount"]')].reduce((s, x) => s + (Number(x.value.replace(/[£,\s]/g, '')) || 0), 0); form.amount.value = Math.round(sum * 100) / 100; form.amount.dispatchEvent(new Event('input')); partsSum(); return; }
     const pre = e.target.closest('[data-preset]');
     if (pre) {
@@ -483,7 +544,7 @@ function itemDialog(item, defaults = {}) {
       return;
     }
     const act = e.target.closest('[data-do]')?.dataset.do;
-    if (act === 'delete') { close(); commit(pl => { pl.items = pl.items.filter(i => i.id !== it.id); pl.frames.forEach(f => { if (f.members) f.members = f.members.filter(m => m !== it.id); }); }, `Removed ${it.name}. ⌘Z to undo.`); }
+    if (act === 'delete') { close(); commit(pl => { pl.items = pl.items.filter(i => i.id !== it.id); delete pl.overrides?.[it.id]; pl.frames.forEach(f => { if (f.members) f.members = f.members.filter(m => m !== it.id); if (f.cycle === it.id) delete f.cycle; }); }, `Removed ${it.name}. ⌘Z to undo.`); }
     if (act === 'cancelled') { close(); commit(pl => { pl.items.find(i => i.id === it.id).status = 'cancelled'; }, `Marked ${it.name} as cancelled`); }
     if (act === 'restore') { close(); commit(pl => { pl.items.find(i => i.id === it.id).status = 'confirmed'; }); }
   });
@@ -703,7 +764,7 @@ function newPlanDialog() {
 }
 function startBlank() {
   const plan = createPlan();
-  const { frames, layout } = arrange(plan, 'emergency', isSpatial(state.cls) ? state.cls : 'desktop');
+  const { frames, layout } = arrange(plan, 'weeks', isSpatial(state.cls) ? state.cls : 'desktop');
   plan.frames = frames;
   if (isSpatial(state.cls)) plan.layouts[state.cls] = layout;
   replacePlan(plan);
@@ -743,6 +804,7 @@ function searchDialog() {
   const go = r => {
     close();
     if (r.type === 'frame') return gotoFrame(r.id, { flash: true });
+    if (r.type === 'item') return itemDialog(itemById(r.id));
     const fid = r.type === 'event' ? state.plan.frames.find(f => f.kind === 'events')?.id
       : (() => { const it = state.plan.items.find(i => i.id === r.id); return state.plan.frames.find(f => f.kind === 'tier' && f.tier === it.tier)?.id; })();
     if (fid) {
@@ -829,10 +891,137 @@ function breakdownDialog(frameId, data) {
   });
 }
 
-const partRow = (pt = {}) => `<div class="fc-part">
+const partRow = (pt = {}) => `<div class="fc-part" ${pt.id ? `data-part="${esc(pt.id)}"` : ''}>
     <input class="nb-input" name="partName" value="${esc(pt.name || '')}" placeholder="e.g. iCloud+" aria-label="Part name" autocomplete="off">
     <div class="nb-money fc-part__amt"><span class="nb-money__unit">£</span><input class="nb-money__input" name="partAmount" inputmode="decimal" value="${pt.amount ?? ''}" placeholder="0" aria-label="Part amount"></div>
+    ${pt.id ? `<button type="button" class="fc-mini" data-do="splitPart" title="Make this its own item, so it can go in a different row">Split out</button>` : ''}
     <button type="button" class="nb-icon-button" data-do="removePart" aria-label="Remove this part">${ICONS.x}</button></div>`;
+
+// ---------- payments: act where you look ----------
+const fmtLong = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/** The menu on a payment chip: mark paid, skip, change this one, move it, or change it from now on. */
+function paymentMenu(chip, frameId) {
+  const item = itemById(chip.dataset.item);
+  if (!item) return;
+  const rows = boardRows(frameId), p = rows[Number(chip.dataset.col)];
+  const pays = (payments(state.plan, item, p.start, p.end) || []);
+  const one = pays.length === 1 ? pays[0] : null;
+  const allPaid = pays.length && pays.every(x => x.status === 'paid'), allSkipped = pays.length && pays.every(x => x.status === 'skipped');
+  const setAll = patch => commit(pl => { for (const x of pays) changePayment(pl, item.id, x.orig, patch); });
+  const heading = one ? `${item.name} · ${fmtLong(one.date)}${one.date !== one.orig ? ` (was ${fmtLong(one.orig)})` : ''}` : `${item.name} · ${pays.length} payments in ${p.label}`;
+  if (state.mode === 'review') return itemDialog(item);
+  openMenu(chip, [
+    { heading },
+    ...(item.tier === 'income' ? [] : [{ label: allPaid ? 'Not paid yet' : 'Mark as paid', hint: allPaid ? '' : 'It’s left your account, so it’s in your balance', run: () => setAll({ status: allPaid ? null : 'paid' }) }]),
+    ...(item.tier === 'income' ? [{ label: allPaid ? 'Not received yet' : 'Mark as received', hint: allPaid ? '' : 'It’s in your account already', run: () => setAll({ status: allPaid ? null : 'paid' }) }] : []),
+    { label: allSkipped ? 'Don’t skip' : 'Skip this time', hint: allSkipped ? '' : 'Just this once, the rest carry on', run: () => setAll({ status: allSkipped ? null : 'skipped' }) },
+    { label: 'Change this payment’s amount…', disabled: !one, run: () => paymentAmountDialog(item, one) },
+    { label: 'Move to another date…', disabled: !one, run: () => paymentDateDialog(item, one) },
+    ...(pays.some(x => x.changed) ? [{ label: 'Undo changes to this payment', run: () => setAll({ status: null, amount: null, date: null }) }] : []),
+    '-',
+    { label: 'Change it from now on…', run: () => itemDialog(item) },
+    ...(item.tier !== 'income' ? [{ label: 'See how to cancel it…', run: () => itemDialog(item, {}, { openCancel: true }) }] : []),
+  ]);
+}
+function paymentAmountDialog(item, pm) {
+  const close = dialog(`${item.name} on ${fmtLong(pm.date)}`, `<form class="nb-stack fc-form" id="pmform">
+      ${moneyField('amount', pm.amount, 'This payment only')}
+      <p class="nb-small">Usually ${esc(money(item.amount))}. Other payments don’t change.</p>
+      <div class="nb-dialog__actions"><button class="nb-button">Save</button></div></form>`);
+  const form = $('#pmform'); wireWords(form);
+  form.addEventListener('submit', e => { e.preventDefault(); const v = Number(form.amount.value.replace(/[£,\s]/g, '')); if (!Number.isFinite(v) || v < 0) return; close(); commit(pl => changePayment(pl, item.id, pm.orig, { amount: v === item.amount ? null : v }), 'Changed this payment'); });
+}
+function paymentDateDialog(item, pm) {
+  const close = dialog(`Move ${item.name}`, `<form class="nb-stack fc-form" id="pdform">
+      ${field('New date', `<input class="nb-input" type="date" name="date" value="${esc(pm.date)}" data-nb-autofocus>`, `Due ${esc(fmtLong(pm.orig))}. Remember to ask them to change the date, so it really moves.`)}
+      <div class="nb-dialog__actions"><button class="nb-button">Move it</button></div></form>`);
+  $('#pdform').addEventListener('submit', e => { e.preventDefault(); const d = new FormData(e.target).get('date'); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return; close(); commit(pl => changePayment(pl, item.id, pm.orig, { date: d }), `Moved to ${fmtLong(d)}`); });
+}
+
+/** A row's drawer: everything in that tier, with the next dates on the board, and a way to add to it. */
+function drawerDialog(tierId, frameId) {
+  const tier = tierById(tierId);
+  const items = state.plan.items.filter(i => i.tier === tierId).sort((a, b) => (b.status === 'proposed') - (a.status === 'proposed') || monthly(b) - monthly(a));
+  const board = frameId ? state.plan.frames.find(f => f.id === frameId) : state.plan.frames.find(f => f.kind === 'board' && f.horizon === 'now' && !f.hidden);
+  const rows = board ? boardRows(board.id) : [];
+  const next = id => rows.flatMap(r => (r.tiers[tierId]?.items.find(x => x.id === id)?.payments || []).filter(pm => pm.status === 'due').map(pm => pm.date));
+  const total = items.filter(i => counts(i)).reduce((s, i) => s + monthly(i), 0);
+  const close = dialog(tier.label, `<div class="nb-stack fc-drawer">
+      <p class="nb-small">${esc(tier.hint)}</p>
+      <div class="nb-sum"><span class="nb-sum__label">Each month</span><span class="nb-sum__total">${esc(money(Math.round(total)))}</span></div>
+      <ul class="fc-list fc-list--v" role="list">${items.map(i => {
+        const dates = next(i.id).slice(0, 4);
+        return card(i).replace('</li>', `${dates.length ? `<p class="fc-card__next">Next: ${dates.map(fmtLong).map(esc).join(' · ')}</p>` : ''}</li>`);
+      }).join('') || '<li class="fc-empty">Nothing here yet.</li>'}</ul>
+      <div class="nb-dialog__actions"><button class="nb-button edit-only" data-do="add">${tierId === 'income' ? 'Add money in' : `Add to ${esc(tier.label)}`}</button></div>
+    </div>`, { wide: true });
+  close.body.addEventListener('click', e => {
+    if (e.target.closest('[data-do="add"]')) return itemDialog(null, { tier: tierId });
+    const act = e.target.closest('[data-act="confirm"], [data-act="dismiss"]');
+    const c = e.target.closest('.fc-card[data-item]');
+    if (act && c) { e.stopPropagation(); const id = c.dataset.item; const it = itemById(id); close(); commit(p => { if (act.dataset.act === 'confirm') p.items.find(x => x.id === id).status = 'confirmed'; else p.items = p.items.filter(x => x.id !== id); }, act.dataset.act === 'confirm' ? `Confirmed ${it.name}` : `Removed ${it.name}. ⌘Z to undo.`); drawerDialog(tierId, frameId); return; }
+    if (c) itemDialog(itemById(c.dataset.item));
+  });
+}
+
+/** What if: switch things off and watch the weeks change, before anything is cancelled for real. */
+function whatIfDialog() {
+  const items = state.plan.items.filter(i => (i.tier === 'cancel' || i.tier === 'nice' || i.tier === 'important') && counts(i))
+    .sort((a, b) => ['cancel', 'nice', 'important'].indexOf(a.tier) - ['cancel', 'nice', 'important'].indexOf(b.tier) || monthly(b) - monthly(a));
+  const close = dialog('What if you stopped…', `<form class="nb-stack" id="wiform">
+      <p class="nb-small">Switch things off to preview the difference on your weeks. Nothing is cancelled until you say so.</p>
+      ${items.length ? ['cancel', 'nice', 'important'].map(tid => {
+        const list = items.filter(i => i.tier === tid);
+        return list.length ? `<h3 class="fc-subhead">${esc(tierById(tid).label)}</h3><ul class="nb-choices">${list.map(i => `<li><label class="nb-choice fc-switch"><input type="checkbox" name="off" value="${esc(i.id)}" ${state.whatIf.has(i.id) ? 'checked' : ''}>
+          <span class="nb-choice__text"><strong>${esc(i.name)}</strong><small>${esc(money(i.amount))} ${esc(per(i.frequency))}</small></span><span class="fc-switch__state" aria-hidden="true"></span></label></li>`).join('')}</ul>` : '';
+      }).join('') : '<p class="fc-empty">Nothing in Important, Nice to have or Could cancel yet.</p>'}
+      <p class="nb-sum" id="wisum" aria-live="polite"></p>
+      <div class="nb-dialog__actions"><button type="button" class="nb-button" data-nb-close>See it on my weeks</button></div></form>`, { wide: true });
+  const form = $('#wiform');
+  const update = () => {
+    state.whatIf = new Set(new FormData(form).getAll('off'));
+    const saved = [...state.whatIf].reduce((s, id) => s + monthly(itemById(id) || {}), 0);
+    $('#wisum').innerHTML = state.whatIf.size ? `<span class="nb-sum__label">Back in your pocket</span><span class="nb-sum__total">${esc(money(Math.round(saved)))}<small> a month</small></span>` : '';
+    render();
+  };
+  form.addEventListener('change', update);
+  update();
+}
+
+/** First run: just enough to light up the weeks. Balance today, next payday, and rent or mortgage. */
+function quickSetupDialog() {
+  const close = dialog('Let’s set up your weeks', `<form class="nb-stack fc-form" id="qsform" novalidate>
+      <p class="nb-small">Three things, and you’ll see the next 13 weeks. Skip anything you’re not sure of. You can change it all later.</p>
+      ${moneyField('balance', '', 'What’s in your main account today?')}
+      <fieldset class="fc-fieldset"><legend class="nb-field__label">Your next pay or benefit payment</legend>
+        <div class="fc-row2">${field('When', '<input class="nb-input" type="date" name="payDate">')}${moneyField('payAmount', '', 'How much')}</div>
+        ${field('How often', `<select class="nb-select" name="payFreq">${['weekly', 'fortnightly', 'four-weekly', 'monthly'].map(k => `<option value="${k}" ${k === 'monthly' ? 'selected' : ''}>${FREQUENCIES[k].label[0].toUpperCase() + FREQUENCIES[k].label.slice(1)}</option>`).join('')}</select>`)}
+      </fieldset>
+      <fieldset class="fc-fieldset"><legend class="nb-field__label">Rent or mortgage</legend>
+        <div class="fc-row2">${field('Next due', '<input class="nb-input" type="date" name="rentDate">')}${moneyField('rentAmount', '', 'How much')}</div>
+      </fieldset>
+      <div class="nb-dialog__actions"><button class="nb-button">Show me my weeks</button><button type="button" class="nb-text-button" data-do="skip">Skip, I’ll add things myself</button></div>
+    </form>`, { wide: true });
+  const form = $('#qsform'); wireWords(form);
+  const n = v => { const x = Number(String(v || '').replace(/[£,\s]/g, '')); return Number.isFinite(x) && x > 0 ? x : 0; };
+  form.addEventListener('click', e => { if (e.target.closest('[data-do="skip"]')) { close(); startBlank(); } });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(form), plan = createPlan();
+    const bal = n(fd.get('balance')), pay = n(fd.get('payAmount')), rent = n(fd.get('rentAmount'));
+    if (fd.get('balance') !== '') plan.accounts.push(cleanAccount({ name: 'Main account', type: 'current', balance: bal, asOf: today() }));
+    let payItem = null;
+    if (pay) { payItem = cleanItem({ name: 'Pay', amount: pay, frequency: fd.get('payFreq'), tier: 'income', nextDate: fd.get('payDate') || undefined }); plan.items.push(payItem); }
+    if (rent) plan.items.push(cleanItem({ name: 'Rent or mortgage', amount: rent, frequency: 'monthly', tier: 'must', nextDate: fd.get('rentDate') || undefined }));
+    close();
+    const { frames, layout } = arrange(plan, 'weeks', isSpatial(state.cls) ? state.cls : 'desktop');
+    plan.frames = frames;
+    if (isSpatial(state.cls)) plan.layouts[state.cls] = layout;
+    replacePlan(plan);
+    toast('Here are your weeks. Add other bills with + Add.', 3500);
+  });
+}
 
 function appearanceDialog() {
   const custom = !ACCENTS.some(a => a.hex === state.accent);
@@ -870,7 +1059,7 @@ function welcomeDialog() {
     <div class="nb-stack">
       <p class="nb-lead">Finance Canvas helps you see what has to be paid, how long your money lasts, and what can stop, then plan further ahead when you’re ready.</p>
       <ul class="nb-choices fc-welcome">
-        <li><button class="nb-choice fc-choice-btn" data-do="blank" data-nb-autofocus><span class="nb-choice__text"><strong>Start with a blank plan</strong><small>Add a few things you know. You don’t need everything.</small></span></button></li>
+        <li><button class="nb-choice fc-choice-btn" data-do="blank" data-nb-autofocus><span class="nb-choice__text"><strong>Set up my weeks</strong><small>Three quick questions, then you’ll see the next 13 weeks.</small></span></button></li>
         <li><button class="nb-choice fc-choice-btn" data-do="assistant"><span class="nb-choice__text"><strong>Bring it in from your AI assistant</strong><small>If you use Claude with a finance connector like Era.</small></span></button></li>
         <li><button class="nb-choice fc-choice-btn" data-do="open"><span class="nb-choice__text"><strong>Open a plan file</strong><small>One you saved before.</small></span></button></li>
       </ul>
@@ -883,7 +1072,7 @@ function welcomeDialog() {
     if (!act && sample == null) return;
     close.body.removeEventListener('click', onClick);
     close();
-    if (act === 'blank') { startBlank(); setTimeout(() => itemDialog(null, { tier: 'must' }), 300); }
+    if (act === 'blank') setTimeout(quickSetupDialog, 200);
     if (act === 'assistant') { startBlank(); setTimeout(assistantDialog, 300); }
     if (act === 'open') $('#fileinput').click();
     if (sample != null) loadSample(SAMPLES[+sample]);
@@ -926,9 +1115,8 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-act]');
   const cardEl = e.target.closest('.fc-card');
   if (!t && cardEl && worldEl.contains(cardEl) && !cardEl.classList.contains('just-dragged')) return openCard(cardEl);
-  const chip = e.target.closest('.fc-chip[data-item]');
-  if (!t && chip) return itemDialog(state.plan.items.find(i => i.id === chip.dataset.item));
   if (!t) return;
+  if (t.classList.contains('just-dragged')) return;
   const act = t.dataset.act, frameId = t.closest('[data-frame]')?.dataset.frame;
   switch (act) {
     case 'file': return fileMenu(t);
@@ -953,7 +1141,16 @@ document.addEventListener('click', e => {
     case 'addEvent': return eventDialog(null);
     case 'review': return reviewDialog();
     case 'export': return exportPlan();
-    case 'gotoTier': { const f = state.plan.frames.find(x => x.kind === 'tier' && x.tier === t.dataset.tier); if (f) gotoFrame(f.id, { flash: true }); return; }
+    case 'gotoTier': return drawerDialog(t.dataset.tier);
+    case 'drawer': return drawerDialog(t.dataset.tier, frameId);
+    case 'payment': return paymentMenu(t, frameId);
+    case 'whatIf': return whatIfDialog();
+    case 'whatIfClear': state.whatIf.clear(); render(); toast('Stopped previewing'); return;
+    case 'whatIfApply': {
+      const ids = [...state.whatIf], n = ids.length;
+      state.whatIf.clear();
+      return commit(p => { for (const id of ids) { const i = p.items.find(x => x.id === id); if (i) i.status = 'cancelled'; } }, `Marked ${n} as cancelled. Each card has steps for cancelling. ⌘Z to undo.`);
+    }
     case 'horizon': return commit(p => { p.frames.find(f => f.id === frameId).horizon = t.dataset.horizon; const r = p.layouts[state.cls]?.[frameId]; if (r) r.w = Math.max(r.w, defaultSize({ kind: 'board', horizon: t.dataset.horizon }, state.cls).w); settle(p, frameId); });
     case 'period': state.periods[frameId] = (state.periods[frameId] || 0) + Number(t.dataset.step); return render();
     case 'expandCol': case 'collapseCol': {
@@ -981,6 +1178,20 @@ function openCard(el) {
 }
 
 worldEl.addEventListener('keydown', e => {
+  // The Weeks as a grid: arrows move between cells, Enter opens the cell's total, Space opens the week.
+  const cellEl = e.target.matches?.('.fc-board__cell') ? e.target : null;
+  if (cellEl && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' ', 'Home', 'End'].includes(e.key)) {
+    e.preventDefault();
+    const board = cellEl.closest('.fc-board'), r = +cellEl.dataset.r, c = +cellEl.dataset.c;
+    if (e.key === 'Enter') return cellEl.querySelector('.fc-board__total')?.click();
+    if (e.key === ' ') return (cellEl.querySelector('[data-act="expandCol"]') || board.querySelector(`[data-act="collapseCol"][data-col="${c}"]`))?.click();
+    const cols = board.querySelectorAll('.fc-board__head').length, rows = board.querySelectorAll('.fc-board__cell[data-c="0"]').length;
+    const nr = e.key === 'ArrowUp' ? r - 1 : e.key === 'ArrowDown' ? r + 1 : r;
+    const nc = e.key === 'ArrowLeft' ? c - 1 : e.key === 'ArrowRight' ? c + 1 : e.key === 'Home' ? 0 : e.key === 'End' ? cols - 1 : c;
+    const next = board.querySelector(`.fc-board__cell[data-r="${Math.max(0, Math.min(rows - 1, nr))}"][data-c="${Math.max(0, Math.min(cols - 1, nc))}"]`);
+    if (next) { cellEl.tabIndex = -1; next.tabIndex = 0; next.focus(); next.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    return;
+  }
   const cardEl = e.target.closest('.fc-card');
   if (cardEl && e.target === cardEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openCard(cardEl); return; }
   const grip = e.target.closest('.fc-grip');

@@ -249,6 +249,79 @@ button.fc-bd__row:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
 .fc-part__amt .nb-money__input { min-height: 48px; }
 @media (max-width: 480px) { .fc-part { grid-template-columns: minmax(0, 1fr) 110px var(--nb-tap); } }
 
+/* ---------- The Weeks: answer strip, balance line, payment states ---------- */
+.fc-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--nb-line); }
+.fc-answer { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 84px; padding: 10px 14px; border: 0; border-radius: var(--nb-radius-md); background: var(--nb-panel); color: var(--nb-ink); text-align: start; }
+.fc-answer:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
+.fc-answer__q { font-size: var(--nb-text-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--nb-muted); }
+.fc-answer strong { font-family: var(--nb-font-display); font-weight: var(--nb-weight-heading); font-size: 1.6rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.fc-answer strong small { font-family: var(--nb-font-body); font-size: var(--nb-text-sm); color: var(--nb-muted); }
+.fc-answer > small { font-size: var(--nb-text-sm); color: var(--nb-muted); }
+/* The tightest point is marked by shape: a hatched edge, never red. */
+.fc-answer[data-tight="true"] { box-shadow: inset 6px 0 0 0 var(--nb-ink); }
+.fc-answer[data-tight="true"] strong::before { content: ''; display: inline-block; width: 14px; height: 14px; margin-right: 8px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--nb-ink); vertical-align: .1em; }
+.fc-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 14px 12px; padding: 10px 14px; border-radius: var(--nb-radius-md); outline: 2px dotted var(--nb-ink); outline-offset: -2px; font-size: var(--nb-text-sm); }
+.fc-preview p { flex: 1 1 260px; }
+
+.fc-board__gutter--balance { align-self: stretch; display: flex; align-items: center; justify-content: flex-end; }
+.fc-board__balance { grid-column: 2 / -1; padding: 4px 0 !important; color: var(--nb-ink); }
+.fc-balance { display: block; overflow: visible; color: var(--nb-ink); }
+.fc-balance__line { stroke: var(--fc-strong, var(--nb-accent)); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.fc-balance__zero { stroke: var(--nb-faint); stroke-width: 1; stroke-dasharray: 3 4; }
+.fc-balance__below { color: var(--nb-ink); opacity: .45; }
+.fc-balance__today circle { fill: var(--nb-surface); stroke: var(--nb-ink); stroke-width: 2; }
+.fc-balance__low circle { fill: var(--nb-ink); }
+.fc-balance__low text { fill: var(--nb-ink); font-size: 12px; font-weight: 600; }
+.fc-balance__col { fill: transparent; cursor: pointer; }
+.fc-balance__col:hover { fill: color-mix(in srgb, var(--nb-accent) 12%, transparent); }
+.fc-board__head.is-current, .fc-board__cell.is-current { background: color-mix(in srgb, var(--nb-panel) 70%, transparent); }
+.fc-board__cell:focus-visible { outline: 3px solid var(--nb-ring); outline-offset: -3px; }
+.fc-board__cell.is-drop, .fc-week__row.is-drop { box-shadow: inset 0 0 0 2px var(--nb-ink); }
+
+/* Payment chips are buttons: open a menu to mark paid, skip, change or move a single payment. */
+button.fc-chip { width: 100%; min-height: 28px; border: 0; color: var(--nb-ink); font: inherit; font-size: var(--nb-text-xs); text-align: start; }
+button.fc-chip:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
+.fc-chip__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-chip__mark svg { width: 12px; height: 12px; }
+.fc-chip__ring { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--nb-ink); }
+.fc-chip__moved { flex: none; font-weight: 700; color: var(--nb-muted); }
+.fc-chip[data-state="paid"] { background: none; box-shadow: inset 0 0 0 1px var(--nb-line); color: var(--nb-muted); }
+.fc-chip[data-state="skipped"] { background: none; box-shadow: inset 0 0 0 1px var(--nb-line); color: var(--nb-muted); }
+.fc-chip[data-state="skipped"] :is(.fc-chip__name, b) { text-decoration: line-through; }
+.fc-chip[data-state="due"] { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
+.fc-chip.is-dragging { opacity: .35; }
+
+/* Phone: the week agenda */
+.fc-agenda { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; }
+.fc-week { border-radius: var(--nb-radius-md); background: var(--fc-card); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.fc-week[data-current="true"] { box-shadow: inset 0 0 0 2px var(--nb-ink); }
+.fc-week__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.fc-week__head > span:first-child { flex: 1 1 auto; display: flex; flex-direction: column; }
+.fc-week__label { font-family: var(--nb-font-display); font-size: 1.2rem; }
+.fc-week__head small { font-size: var(--nb-text-xs); color: var(--nb-muted); }
+.fc-week__row { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding-top: 6px; border-top: 1px solid var(--nb-line); }
+.fc-week__tier { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--nb-muted); padding-top: 6px; }
+.fc-week__chips { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fc-week .fc-board__total { padding-top: 6px; }
+.fc-frame--board > .fc-frame__body > .fc-balance { margin: 8px 0 0; padding: 0 12px; }
+
+/* Drawers, what-if switches, quick setup */
+.fc-card__next { font-size: var(--nb-text-xs); color: var(--nb-muted); }
+.fc-drawer .fc-list { max-height: none; }
+.fc-switch { position: relative; }
+.fc-switch input { position: absolute; opacity: 0; }
+.fc-switch__state { margin-left: auto; flex: none; width: 44px; height: 26px; border-radius: 13px; background: var(--nb-accent); box-shadow: var(--fc-accent-edge, none); position: relative; }
+.fc-switch__state::after { content: ''; position: absolute; top: 3px; left: 21px; width: 20px; height: 20px; border-radius: 50%; background: var(--nb-surface); box-shadow: inset 0 0 0 1.5px var(--nb-ink); transition: left .12s; }
+.fc-switch:has(input:checked) .fc-switch__state { background: none; box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
+.fc-switch:has(input:checked) .fc-switch__state::after { left: 3px; }
+.fc-switch:has(input:checked) .nb-choice__text strong { text-decoration: line-through; }
+.fc-switch:has(input:focus-visible) { outline: 3px solid var(--nb-ring); outline-offset: 2px; }
+.fc-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+@media (max-width: 520px) { .fc-row2 { grid-template-columns: minmax(0, 1fr); } .fc-strip { grid-template-columns: minmax(0, 1fr); } }
+body[data-cls="mobile"] .fc-strip { grid-template-columns: minmax(0, 1fr); }
+body[data-cls="mobile"] .fc-answer { min-height: 0; }
+body[data-cls="tablet"] .fc-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
 /* ---------- dock: one next action ---------- */
 .fc-dock { position: fixed; z-index: 9; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; max-width: min(760px, calc(100vw - 32px)); padding: 8px 8px 8px 16px; border-radius: var(--nb-radius-lg); background: var(--nb-surface); box-shadow: 0 0 0 1px var(--nb-line), 0 10px 30px rgb(0 0 0 / .12); }
 .fc-dock__status { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -332,7 +405,6 @@ body:is([data-cls="tablet"], [data-cls="mobile"]) :is(.fc-frame__resize, .fc-zoo
 body:is([data-cls="tablet"], [data-cls="mobile"]) .fc-zoom { display: none; }
 body[data-cls="tablet"] .fc-world { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 body[data-cls="tablet"] .fc-frame:is(.fc-frame--board, .fc-frame--events, [data-orientation="horizontal"]) { grid-column: 1 / -1; }
-body[data-cls="tablet"] .fc-board__scroll { max-height: 560px; }
 @media (orientation: portrait) { body[data-cls="tablet"] .fc-world { grid-template-columns: minmax(0, 1fr); } }
 body:not([data-cls="ultrawide"]):not([data-cls="desktop"]) .fc-zoom { display: none; }
 

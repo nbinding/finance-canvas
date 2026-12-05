@@ -175,10 +175,10 @@ So:
 | Phase | Scope | Status |
 |---|---|---|
 | **A: Make the Weeks complete and explainable** | "+N more" opens the whole week, with frames below moving out of the way and back; "Show every item"; every total opens a breakdown; parts on items, with editing and the remainder shown; assistant asks for parts | **Built** (this release) |
-| **B: Weeks as home** | Answer strip; Balance line with today and lowest point; tier frames turned into row drawers; pay-cycle weeks; onboarding into the Weeks; Weeks pinned at the top of every layout | Next, about 2–3 weeks |
-| **C: Act in place** | Per-payment states and menu; drag between weeks and rows; what-if switches; split a part into its own item | About 3 weeks |
-| **D: One table, many zooms** | Weeks → Months → Years → Decades as zoom levels of one board; retire separate horizon boards; phone week agenda | About 3 weeks |
-| **E: Plan vs actual** | With real bank data (Connected tier): actual spending beside planned in breakdowns; the two-way hatch (planned one way, actual the other, solid where they match) | With open banking |
+| **B: Weeks as home** | Answer strip; Balance line with today and lowest point; tier frames turned into row drawers; pay-cycle weeks; onboarding into the Weeks; Weeks pinned at the top of every layout | **Built** |
+| **C: Act in place** | Per-payment states and menu; drag between weeks and rows; what-if switches; split a part into its own item | **Built** |
+| **D: One table, many zooms** | Weeks → Months → Years → Lifetime as zoom levels of one board; retire separate horizon boards; phone week agenda | **Built.** Zoom is the switch on the board header; a smooth semantic zoom transition is still to do. |
+| **E: Plan vs actual** | With real bank data (Connected tier): actual spending beside planned in breakdowns; the two-way hatch (planned one way, actual the other, solid where they match) | Waiting on bank transactions (Connected tier). Marking payments paid or skipped is the manual stand-in for now. |
 
 ---
 

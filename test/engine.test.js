@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addMonths, occurrences, amountIn, monthly, runway, describeRunway, stability, periods, project, liquid } from '../src/engine.js';
+import { addMonths, occurrences, amountIn, monthly, runway, describeRunway, stability, periods, project, liquid, payCycle, answers } from '../src/engine.js';
 
 const item = o => ({ id: 'x', name: 'x', amount: 100, frequency: 'monthly', tier: 'must', status: 'confirmed', ...o });
 const plan = o => ({ settings: { inflation: 0 }, accounts: [], items: [], events: [], ...o });
@@ -107,4 +107,48 @@ test('project applies inflation from the second year', () => {
   const p = plan({ settings: { inflation: 0.1 }, items: [item({ amount: 100, nextDate: '2027-01-01' })] });
   const rows = project(p, 'five', '2027-01-01');
   assert.ok(Math.abs(rows[1].out / rows[0].out - 1.1) < 0.01);
+});
+
+test('pay periods run between paydays, first one from today', () => {
+  const pay = item({ tier: 'income', frequency: 'four-weekly', nextDate: '2026-12-19' });
+  const ps = periods('now', '2026-12-05', payCycle(pay));
+  assert.equal(ps.length, 4);
+  assert.equal(ps[0].start, '2026-12-05');
+  assert.equal(ps[0].end, '2026-12-19');
+  assert.equal(ps[1].start, '2026-12-19');
+  assert.equal(ps[1].end, '2027-01-16');
+  assert.equal(periods('now', '2026-12-05', payCycle(item({ tier: 'income', frequency: 'monthly', nextDate: '2026-12-29' }))).length, 3);
+  assert.equal(payCycle(item({ frequency: 'annual', nextDate: '2027-01-01' })), null);
+});
+
+test('one-off changes: paid and skipped stop counting, amounts and dates can change', () => {
+  const rent = item({ id: 'rent', amount: 900, nextDate: '2027-01-01' });
+  const base = plan({ items: [rent], accounts: [{ type: 'current', balance: 5000, status: 'confirmed' }] });
+  const ov = o => ({ ...base, overrides: { rent: o } });
+  const total = (p, i) => project(p, 'year', '2027-01-01')[i].tiers.must?.total ?? 0;
+  assert.equal(total(base, 0), 900);
+  assert.equal(total(ov({ '2027-01-01': { status: 'skipped' } }), 0), 0);
+  assert.equal(total(ov({ '2027-01-01': { status: 'paid' } }), 0), 0);
+  assert.equal(total(ov({ '2027-01-01': { amount: 450 } }), 0), 450);
+  const moved = ov({ '2027-01-01': { date: '2027-02-10' } });
+  assert.equal(total(moved, 0), 0);
+  assert.equal(total(moved, 1), 1800, 'Feb now has the moved January payment and its own');
+  const row = project(moved, 'year', '2027-01-01')[1].tiers.must.items[0];
+  assert.deepEqual(row.payments.map(p => [p.orig, p.date]), [['2027-01-01', '2027-02-10'], ['2027-02-01', '2027-02-01']]);
+});
+
+test('what-if exclusions and the three answers', () => {
+  const p = plan({
+    accounts: [{ type: 'current', balance: 500, status: 'confirmed' }],
+    items: [item({ id: 'rent', amount: 900, nextDate: '2026-12-07' }), item({ id: 'gym', amount: 40, tier: 'cancel', nextDate: '2026-12-08' }), item({ id: 'pay', amount: 1200, tier: 'income', nextDate: '2026-12-29' })],
+  });
+  const a = answers(p, '2026-12-05');
+  assert.equal(a.mustNow, 0, 'nothing must-pay this (partial) week');
+  assert.equal(a.lowest.balance, 500 - 900 - 40);
+  assert.equal(a.couldStop, 40);
+  const b = answers(p, '2026-12-05', { exclude: new Set(['gym']) });
+  assert.equal(b.lowest.balance, 500 - 900);
+  assert.equal(b.couldStop, 0);
+  assert.equal(b.stopped, 40);
+  assert.equal(answers(plan({ items: p.items }), '2026-12-05').lowest, null, 'no lowest point without accounts');
 });

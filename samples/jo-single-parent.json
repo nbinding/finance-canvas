@@ -233,90 +233,92 @@
   ],
   "frames": [
     {
-      "id": "f-93",
-      "kind": "runway",
-      "title": "How long your money lasts",
-      "order": 0,
-      "collapsed": false
-    },
-    {
-      "id": "f-94",
-      "kind": "tier",
-      "tier": "must",
-      "orientation": "vertical",
-      "order": 1,
-      "title": "",
-      "collapsed": false
-    },
-    {
-      "id": "f-95",
-      "kind": "tier",
-      "tier": "important",
-      "orientation": "vertical",
-      "order": 2,
-      "title": "",
-      "collapsed": false
-    },
-    {
-      "id": "f-96",
-      "kind": "tier",
-      "tier": "nice",
-      "orientation": "vertical",
-      "order": 3,
-      "title": "",
-      "collapsed": false
-    },
-    {
-      "id": "f-97",
-      "kind": "tier",
-      "tier": "cancel",
-      "orientation": "vertical",
-      "order": 4,
-      "title": "",
-      "collapsed": false
-    },
-    {
-      "id": "f-98",
-      "kind": "tier",
-      "tier": "buffer",
-      "orientation": "vertical",
-      "order": 5,
-      "title": "",
-      "collapsed": false
-    },
-    {
-      "id": "f-99",
-      "kind": "tier",
-      "tier": "income",
-      "orientation": "vertical",
-      "order": 6,
-      "title": "",
-      "collapsed": false
-    },
-    {
       "id": "f-100",
       "kind": "board",
       "horizon": "now",
-      "title": "The next 13 weeks",
-      "order": 7,
-      "collapsed": false
+      "title": "",
+      "order": 0,
+      "collapsed": false,
+      "hidden": false
     },
     {
-      "id": "f-101",
-      "kind": "board",
-      "horizon": "year",
-      "title": "The next 12 months",
-      "order": 8,
-      "collapsed": false
+      "id": "f-93",
+      "kind": "runway",
+      "title": "Money and accounts",
+      "order": 1,
+      "collapsed": false,
+      "hidden": false
     },
     {
       "id": "f-102",
       "kind": "events",
       "title": "Coming up",
       "orientation": "horizontal",
-      "order": 9,
-      "collapsed": false
+      "order": 2,
+      "collapsed": false,
+      "hidden": false
+    },
+    {
+      "id": "f-94",
+      "kind": "tier",
+      "tier": "must",
+      "orientation": "vertical",
+      "order": 3,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
+    },
+    {
+      "id": "f-95",
+      "kind": "tier",
+      "tier": "important",
+      "orientation": "vertical",
+      "order": 4,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
+    },
+    {
+      "id": "f-96",
+      "kind": "tier",
+      "tier": "nice",
+      "orientation": "vertical",
+      "order": 5,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
+    },
+    {
+      "id": "f-97",
+      "kind": "tier",
+      "tier": "cancel",
+      "orientation": "vertical",
+      "order": 6,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
+    },
+    {
+      "id": "f-98",
+      "kind": "tier",
+      "tier": "buffer",
+      "orientation": "vertical",
+      "order": 7,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
+    },
+    {
+      "id": "f-99",
+      "kind": "tier",
+      "tier": "income",
+      "orientation": "vertical",
+      "order": 8,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
     }
   ],
-  "layouts": {}
+  "layouts": {},
+  "overrides": {}
 }

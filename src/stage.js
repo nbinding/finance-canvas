@@ -71,8 +71,10 @@ export function createStage({ stage, world, onView, getRect, onFrameMove, onFram
       const head = t.closest('.fc-frame__head');
       if (head && !t.closest('button:not(.fc-grip), input, select, textarea, a, [role="menu"]')) return dragFrame(e, head.closest('.fc-frame'), 'move');
     }
-    const card = t.closest('.fc-card');
+    const card = t.closest('.fc-card[data-item]');
     if (card && editable() && e.pointerType !== 'touch' && !t.closest('button, a, input, textarea, select')) return dragCard(e, card);
+    const chip = t.closest('.fc-chip[data-item]');
+    if (chip && editable() && e.pointerType !== 'touch') return dragCard(e, chip);
     if (!spatial()) return;
     const empty = t === stage || t === world || t.classList.contains('fc-stage');
     if (e.button === 1 || spaceDown || empty) panDrag(e);
@@ -126,10 +128,12 @@ export function createStage({ stage, world, onView, getRect, onFrameMove, onFram
     });
   }
 
+  // Drag a card or a payment chip onto a board cell (another week and/or row) or onto a tier or custom list.
+  const TARGETS = '[data-drop-cell], .fc-frame[data-drop]';
   function dragCard(e, card) {
     const sx = e.clientX, sy = e.clientY;
     let ghost = null, over = null;
-    const from = card.closest('.fc-frame')?.dataset.frame;
+    const from = card.closest('[data-drop-cell]') || card.closest('.fc-frame');
     track(e, ev => {
       if (!ghost) {
         if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
@@ -141,7 +145,7 @@ export function createStage({ stage, world, onView, getRect, onFrameMove, onFram
         document.body.classList.add('is-dragging-card');
       }
       ghost.style.transform = `translate(${ev.clientX + 8}px, ${ev.clientY + 8}px)`;
-      const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.fc-frame[data-drop]');
+      const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(TARGETS);
       if (target !== over) { over?.classList.remove('is-drop'); over = target; over?.classList.add('is-drop'); }
     }, () => {
       if (!ghost) return;
@@ -149,7 +153,7 @@ export function createStage({ stage, world, onView, getRect, onFrameMove, onFram
       // A drag shouldn't also open the card.
       card.classList.add('just-dragged'); setTimeout(() => card.classList.remove('just-dragged'), 60);
       over?.classList.remove('is-drop');
-      if (over && over.dataset.frame !== from) onCardDrop(card.dataset.item, from, over.dataset.frame);
+      if (over && over !== from) onCardDrop(card, over);
     });
   }
 

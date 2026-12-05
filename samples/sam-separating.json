@@ -303,89 +303,30 @@
   ],
   "frames": [
     {
-      "id": "f-28",
-      "kind": "runway",
-      "title": "How long your money lasts",
-      "order": 0,
-      "collapsed": false
-    },
-    {
-      "id": "f-29",
-      "kind": "tier",
-      "tier": "must",
-      "orientation": "vertical",
-      "order": 1,
-      "title": "",
-      "collapsed": false
-    },
-    {
-      "id": "f-30",
-      "kind": "tier",
-      "tier": "important",
-      "orientation": "vertical",
-      "order": 2,
-      "title": "",
-      "collapsed": false
-    },
-    {
-      "id": "f-31",
-      "kind": "tier",
-      "tier": "nice",
-      "orientation": "vertical",
-      "order": 3,
-      "title": "",
-      "collapsed": false
-    },
-    {
-      "id": "f-32",
-      "kind": "tier",
-      "tier": "cancel",
-      "orientation": "vertical",
-      "order": 4,
-      "title": "",
-      "collapsed": false
-    },
-    {
-      "id": "f-33",
-      "kind": "tier",
-      "tier": "buffer",
-      "orientation": "vertical",
-      "order": 5,
-      "title": "",
-      "collapsed": false
-    },
-    {
-      "id": "f-34",
-      "kind": "tier",
-      "tier": "income",
-      "orientation": "vertical",
-      "order": 6,
-      "title": "",
-      "collapsed": false
-    },
-    {
       "id": "f-35",
       "kind": "board",
       "horizon": "now",
-      "title": "The next 13 weeks",
-      "order": 7,
-      "collapsed": false
+      "title": "",
+      "order": 0,
+      "collapsed": false,
+      "hidden": false
     },
     {
-      "id": "f-36",
-      "kind": "board",
-      "horizon": "year",
-      "title": "The next 12 months",
-      "order": 8,
-      "collapsed": false
+      "id": "f-28",
+      "kind": "runway",
+      "title": "Money and accounts",
+      "order": 1,
+      "collapsed": false,
+      "hidden": false
     },
     {
       "id": "f-37",
       "kind": "events",
       "title": "Coming up",
       "orientation": "horizontal",
-      "order": 9,
-      "collapsed": false
+      "order": 2,
+      "collapsed": false,
+      "hidden": false
     },
     {
       "id": "f-20",
@@ -396,17 +337,80 @@
         "i-5",
         "i-19"
       ],
-      "order": 10,
-      "collapsed": false
+      "order": 3,
+      "collapsed": false,
+      "hidden": false
     },
     {
       "id": "f-21",
       "kind": "note",
       "title": "Note",
       "body": "Mediation booked for 14 January.\nAsk about the joint account transfer and who pays the car insurance.",
-      "order": 11,
-      "collapsed": false
+      "order": 4,
+      "collapsed": false,
+      "hidden": false
+    },
+    {
+      "id": "f-29",
+      "kind": "tier",
+      "tier": "must",
+      "orientation": "vertical",
+      "order": 5,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
+    },
+    {
+      "id": "f-30",
+      "kind": "tier",
+      "tier": "important",
+      "orientation": "vertical",
+      "order": 6,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
+    },
+    {
+      "id": "f-31",
+      "kind": "tier",
+      "tier": "nice",
+      "orientation": "vertical",
+      "order": 7,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
+    },
+    {
+      "id": "f-32",
+      "kind": "tier",
+      "tier": "cancel",
+      "orientation": "vertical",
+      "order": 8,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
+    },
+    {
+      "id": "f-33",
+      "kind": "tier",
+      "tier": "buffer",
+      "orientation": "vertical",
+      "order": 9,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
+    },
+    {
+      "id": "f-34",
+      "kind": "tier",
+      "tier": "income",
+      "orientation": "vertical",
+      "order": 10,
+      "title": "",
+      "collapsed": false,
+      "hidden": true
     }
   ],
-  "layouts": {}
+  "layouts": {},
+  "overrides": {}
 }

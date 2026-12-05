@@ -15,7 +15,7 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
 
 ## What's in it
 
-- **A spatial canvas of semi-structured lists.** Frames are placed freely; each frame lays its cards out down the frame or across it. The frame types are:
+- **A spatial canvas of semi-structured lists.** Frames are placed freely around the Weeks; each frame lays its cards out down the frame or across it. Tier lists start hidden (View → Show on the canvas). The frame types are:
   - tier lists: Must pay, Important, Nice to have, Could cancel, Budgets & buffers, Money in
   - horizon boards: Now, Year, 5 years, Lifetime
   - runway
@@ -26,6 +26,18 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
   - **Ultrawide** opens in *Panorama*. **Desktop** fits its width on open.
   - **Tablet** and **phone** flow the frames in reading order.
   - Moving frames on one device class never disturbs another. Use *View → Layout for…* to preview the tablet or phone layout on a big screen.
+- **The Weeks come first.** The 13-week board opens first and runs full width.
+  - **Answer strip:** must pay this week, the lowest point ahead, and what could stop. Each answer opens its working.
+  - **Balance line:** week by week, with today marked, the lowest point labelled, and anything below zero hatched.
+  - **Columns:** Monday-to-Sunday weeks, or pay periods running payday to payday (board menu → Columns).
+  - **Zoom:** the same board zooms out to Months, Years and Lifetime.
+  - **Phones** get a week agenda: one card per week.
+- **Act where you look.**
+  - Tap a payment to mark it paid, skip it once, change this one's amount, move it to another date, or change it from now on.
+  - Drag a payment to another week to move it, or to another row to change its tier.
+  - Row names open a drawer listing everything in that row.
+  - **What if** (from "Could stop") switches things off and previews the difference before anything is cancelled.
+  - Arrow keys move around the board. Enter opens a cell; Space opens a week.
 - **Nothing is hidden, and every number can be opened.**
   - On a horizon board, "+N more" opens that whole week or month, and the board grows to fit while the frames below move down. "Show every item" in the board's menu opens every week at once.
   - Every total (cells, week totals, row headers, "£1,557 a month") opens a breakdown of what it's made of, down to each payment's due date.

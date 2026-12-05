@@ -13,11 +13,12 @@ test('device classes', () => {
   assert.equal(deviceClass(390, 844), 'mobile');
 });
 
-for (const t of ['emergency', 'full', 'panorama']) {
+for (const t of ['weeks', 'emergency', 'full', 'panorama']) {
   test(`${t} template places every frame with no overlaps`, () => {
     const plan = createPlan();
     const { frames, layout } = arrange(plan, t, 'ultrawide');
-    assert.equal(Object.keys(layout).length, frames.length);
+    assert.equal(Object.keys(layout).length, frames.filter(f => !f.hidden).length);
+    assert.equal(frames.find(f => f.kind === 'board').order, 0, 'the Weeks come first');
     const rects = Object.values(layout);
     for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) assert.ok(!overlaps(rects[i], rects[j]), `frames ${i} and ${j} overlap`);
   });

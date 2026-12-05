@@ -49,7 +49,8 @@ const SHELF_W = { ultrawide: 5200, desktop: 1680 };
 /** Give a position to every frame that doesn't have one yet, below everything already placed. */
 export function fillMissing(plan, cls) {
   const layout = (plan.layouts[cls] ||= {});
-  const missing = plan.frames.filter(f => !layout[f.id]).sort((a, b) => a.order - b.order);
+  for (const f of plan.frames) if (f.hidden) delete layout[f.id];
+  const missing = plan.frames.filter(f => !f.hidden && !layout[f.id]).sort((a, b) => a.order - b.order);
   if (!missing.length) return layout;
   const placed = Object.entries(layout).map(([id, p]) => p.y + effH(plan.frames.find(f => f.id === id) || {}, p));
   const startY = placed.length ? snap(Math.max(...placed) + GAP * 2) : 0;
@@ -59,65 +60,55 @@ export function fillMissing(plan, cls) {
 
 // ---------- templates ----------
 export const TEMPLATES = {
-  emergency: { label: 'Emergency', hint: 'Just what matters this month' },
-  full: { label: 'Full picture', hint: 'Everything, tidied into rows' },
+  weeks: { label: 'Weeks first', hint: 'The 13 weeks on top, everything else below' },
+  emergency: { label: 'Emergency', hint: 'Just the weeks and your money' },
+  full: { label: 'Full picture', hint: 'Every list shown, tidied into rows' },
   panorama: { label: 'Panorama', hint: 'Made for wide and ultrawide screens' },
 };
 
-/** Apply a template: sets reading order, collapsed state and positions for the given class. Returns a new frames/layout pair. */
+/**
+ * Apply a template: sets reading order, hidden and collapsed state, and positions for the given class.
+ * The Weeks board always comes first. Returns a new frames/layout pair.
+ */
 export function arrange(plan, template, cls) {
   const frames = plan.frames.map(f => ({ ...f }));
-  const byTier = t => frames.find(f => f.kind === 'tier' && f.tier === t);
-  const pick = list => list.filter(Boolean);
-  const rest = used => frames.filter(f => !used.includes(f)).sort((a, b) => a.order - b.order);
+  const weeks = frames.filter(f => f.kind === 'board').sort((a, b) => (a.horizon === 'now' ? -1 : 0) - (b.horizon === 'now' ? -1 : 0) || a.order - b.order);
+  const tiers = ['must', 'important', 'nice', 'cancel', 'buffer', 'income'].map(t => frames.find(f => f.kind === 'tier' && f.tier === t)).filter(Boolean);
+  const runway = frames.filter(f => f.kind === 'runway');
+  const events = frames.filter(f => f.kind === 'events');
+  const others = frames.filter(f => f.kind === 'list' || f.kind === 'note').sort((a, b) => a.order - b.order);
 
-  let ordered;
-  if (template === 'emergency') {
-    const runway = frames.find(f => f.kind === 'runway');
-    const now = frames.find(f => f.kind === 'board' && f.horizon === 'now');
-    const first = pick([runway, byTier('must'), byTier('cancel'), byTier('income'), now]);
-    ordered = [...first, ...rest(first)];
-    for (const f of frames) f.collapsed = !first.includes(f) && f.kind !== 'list' && f.kind !== 'note';
-  } else {
-    for (const f of frames) f.collapsed = false;
-    const first = pick([frames.find(f => f.kind === 'runway'), ...['must', 'important', 'nice', 'cancel', 'buffer', 'income'].map(byTier)]);
-    ordered = [...first, ...rest(first)];
-  }
+  for (const f of frames) f.collapsed = false;
+  if (template === 'full') for (const f of tiers) f.hidden = false;
+  if (template === 'emergency') { for (const f of [...events, ...others]) f.collapsed = true; for (const f of weeks.slice(1)) f.collapsed = true; }
+
+  const ordered = [...weeks, ...runway, ...events, ...others, ...tiers];
   ordered.forEach((f, i) => { f.order = i; });
-
-  let positions;
-  if (template === 'panorama') positions = panorama(ordered);
-  else positions = shelf(ordered, SHELF_W[cls] || 1680, 0, cls);
-  return { frames, layout: positions };
+  const visible = ordered.filter(f => !f.hidden);
+  return { frames, layout: template === 'panorama' ? panorama(visible) : shelf(visible, SHELF_W[cls] || 1680, 0, cls) };
 }
 
 /**
- * Panorama: tier lists as tall columns on the left, horizon boards across the centre,
- * runway and money in on the right, then custom lists and notes.
+ * Panorama: the Weeks across the centre at full width, lists and notes (and any tier lists) in a left rail,
+ * money, accounts and what's coming up in a right rail.
  */
 function panorama(frames) {
   const out = {};
-  const tiers = frames.filter(f => f.kind === 'tier' && f.tier !== 'income');
   const boards = frames.filter(f => f.kind === 'board');
-  const events = frames.filter(f => f.kind === 'events');
-  const right = frames.filter(f => f.kind === 'runway' || (f.kind === 'tier' && f.tier === 'income'));
-  const others = frames.filter(f => f.kind === 'list' || f.kind === 'note');
-  const colH = 1240;
-  let x = 0;
-  for (const f of tiers) { out[f.id] = { x, y: 0, w: 304, h: colH }; x += 304 + GAP; }
-  const centreX = x;
-  let y = 0, centreW = 0;
-  for (const f of boards) { const s = defaultSize(f, 'ultrawide'); out[f.id] = { x: centreX, y, w: s.w, h: 600 }; y += 600 + GAP; centreW = Math.max(centreW, s.w); }
-  for (const f of events) { const w = Math.max(960, centreW); out[f.id] = { x: centreX, y, w, h: 232 }; y += 232 + GAP; centreW = Math.max(centreW, w); }
-  x = centreX + centreW + GAP;
-  y = 0;
-  for (const f of right) { const h = f.kind === 'runway' ? 600 : colH - 600 - GAP; out[f.id] = { x, y, w: 384, h }; y += h + GAP; }
-  x += 384 + GAP; y = 0;
-  for (const f of others) {
-    const s = defaultSize(f, 'ultrawide');
-    if (y > 0 && y + s.h > colH) { y = 0; x += 320 + GAP; }
-    out[f.id] = { x, y, w: Math.min(s.w, 320), h: s.h }; y += s.h + GAP;
+  const left = frames.filter(f => f.kind === 'tier' || f.kind === 'list' || f.kind === 'note');
+  const right = frames.filter(f => f.kind === 'runway' || f.kind === 'events');
+  const railH = 1240;
+  let x = 0, y = 0, colW = 0;
+  for (const f of left) {
+    const s = { w: 304, h: f.kind === 'note' ? 240 : 600 };
+    if (y > 0 && y + s.h > railH) { y = 0; x += colW + GAP; colW = 0; }
+    out[f.id] = { x, y, ...s }; y += s.h + GAP; colW = Math.max(colW, s.w);
   }
+  const centreX = left.length ? x + colW + GAP : 0;
+  let cy = 0, centreW = 0;
+  for (const f of boards) { const s = defaultSize(f, 'ultrawide'); out[f.id] = { x: centreX, y: cy, w: s.w, h: s.h }; cy += s.h + GAP; centreW = Math.max(centreW, s.w); }
+  x = centreX + centreW + GAP; y = 0;
+  for (const f of right) { const s = f.kind === 'runway' ? { w: 384, h: 640 } : { w: 384, h: 520 }; out[f.id] = { x, y, ...s }; y += s.h + GAP; }
   return out;
 }
 

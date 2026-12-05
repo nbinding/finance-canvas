@@ -114,13 +114,32 @@ export function cleanEvent(raw = {}, defaults = {}) {
 
 export function cleanFrame(raw = {}, order = 0) {
   const kind = oneOf(raw.kind, FRAME_KINDS, 'list');
-  const frame = { id: id(raw.id), kind, title: str(raw.title, 80), order: Number.isFinite(raw.order) ? raw.order : order, collapsed: !!raw.collapsed };
+  const frame = { id: id(raw.id), kind, title: str(raw.title, 80), order: Number.isFinite(raw.order) ? raw.order : order, collapsed: !!raw.collapsed, hidden: !!raw.hidden };
   if (kind === 'tier') frame.tier = oneOf(raw.tier, TIER_IDS, 'must');
-  if (kind === 'board') { frame.horizon = oneOf(raw.horizon, Object.keys(HORIZONS), 'now'); frame.showAll = !!raw.showAll; }
+  // A board's columns can follow a pay cycle: `cycle` is the id of the income item whose paydays split the weeks.
+  if (kind === 'board') { frame.horizon = oneOf(raw.horizon, Object.keys(HORIZONS), 'now'); frame.showAll = !!raw.showAll; if (typeof raw.cycle === 'string' && /^[\w-]{1,64}$/.test(raw.cycle)) frame.cycle = raw.cycle; }
   if (kind === 'tier' || kind === 'list' || kind === 'events') frame.orientation = raw.orientation === 'horizontal' ? 'horizontal' : raw.orientation === 'vertical' ? 'vertical' : (kind === 'events' ? 'horizontal' : 'vertical');
   if (kind === 'list') frame.members = Array.isArray(raw.members) ? raw.members.filter(m => typeof m === 'string').slice(0, 500) : [];
   if (kind === 'note') frame.body = text(raw.body, 5000);
   return frame;
+}
+
+/** One-off changes to single payments: { itemId: { 'YYYY-MM-DD' (date it was due): { status, amount, date } } }. */
+export function cleanOverrides(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [itemId, byDate] of Object.entries(raw).slice(0, 2000)) {
+    if (!/^[\w-]{1,64}$/.test(itemId) || !byDate || typeof byDate !== 'object') continue;
+    for (const [d, o] of Object.entries(byDate).slice(0, 400)) {
+      if (!date(d) || !o || typeof o !== 'object') continue;
+      const c = {};
+      if (o.status === 'paid' || o.status === 'skipped') c.status = o.status;
+      if (o.amount != null && o.amount !== '') c.amount = num(o.amount);
+      if (date(o.date) && o.date !== d) c.date = o.date;
+      if (Object.keys(c).length) (out[itemId] ||= {})[d] = c;
+    }
+  }
+  return out;
 }
 
 function cleanLayouts(raw = {}, frameIds) {
@@ -138,22 +157,24 @@ function cleanLayouts(raw = {}, frameIds) {
 }
 
 // ---------- plans ----------
+/**
+ * New plans open on the Weeks: the 13-week board first and full width, then money and accounts, then what's coming up.
+ * Tier lists exist but start hidden; their rows on the board (and the row drawers) do the same job with dates.
+ */
 export function defaultFrames() {
-  const f = (kind, extra = {}) => ({ id: uid(), kind, title: '', collapsed: false, ...extra });
+  const f = (kind, extra = {}) => ({ id: uid(), kind, title: '', collapsed: false, hidden: false, ...extra });
   const frames = [
-    f('runway', { title: 'How long your money lasts' }),
-    ...TIERS.filter(t => t.id !== 'income').map(t => f('tier', { tier: t.id, orientation: 'vertical' })),
-    f('tier', { tier: 'income', orientation: 'vertical' }),
-    f('board', { horizon: 'now', title: 'The next 13 weeks' }),
-    f('board', { horizon: 'year', title: 'The next 12 months' }),
+    f('board', { horizon: 'now' }),
+    f('runway', { title: 'Money and accounts' }),
     f('events', { title: 'Coming up', orientation: 'horizontal' }),
+    ...['must', 'important', 'nice', 'cancel', 'buffer', 'income'].map(t => f('tier', { tier: t, orientation: 'vertical', hidden: true })),
   ];
   return frames.map((fr, i) => ({ ...fr, order: i }));
 }
 
 export function createPlan(name = 'My plan') {
   const now = new Date().toISOString();
-  return { format: FORMAT, version: VERSION, meta: { name, createdAt: now, updatedAt: now }, settings: { inflation: 0.025 }, accounts: [], items: [], events: [], frames: defaultFrames(), layouts: {} };
+  return { format: FORMAT, version: VERSION, meta: { name, createdAt: now, updatedAt: now }, settings: { inflation: 0.025 }, accounts: [], items: [], events: [], overrides: {}, frames: defaultFrames(), layouts: {} };
 }
 
 /** Turn any parsed JSON into a valid plan, or throw a message a person can act on. */
@@ -170,6 +191,7 @@ export function normalisePlan(raw) {
     accounts: (raw.accounts || []).slice(0, 100).map(a => cleanAccount(a)),
     items: (raw.items || []).slice(0, 2000).map(i => cleanItem(i)),
     events: (raw.events || []).slice(0, 500).map(e => cleanEvent(e)),
+    overrides: cleanOverrides(raw.overrides),
     frames,
     layouts: cleanLayouts(raw.layouts, new Set(frames.map(f => f.id))),
   };

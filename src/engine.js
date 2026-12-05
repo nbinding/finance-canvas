@@ -137,16 +137,43 @@ export function stability(plan) {
 }
 
 // ---------- horizons and projection ----------
+
 export const HORIZONS = {
-  now: { label: 'Now', detail: 'Next 13 weeks' },
-  year: { label: 'Year', detail: 'Next 12 months' },
-  five: { label: '5 years', detail: 'Year by year' },
-  lifetime: { label: 'Lifetime', detail: '5-year blocks, 40 years' },
+  now: { label: 'Weeks', detail: 'The next 13 weeks' },
+  year: { label: 'Months', detail: 'The next 12 months' },
+  five: { label: 'Years', detail: 'The next 5 years' },
+  lifetime: { label: 'Lifetime', detail: '40 years, in 5-year blocks' },
 };
 
-/** Time periods for a horizon. The first one starts today, so payments earlier this week or month aren't counted against today's balance. */
-export function periods(horizon, from) {
-  const out = periodBlocks(horizon, from);
+/**
+ * Pay-period columns: from a recurring income item (its next date and how often it comes), the periods between paydays.
+ * Returns null when the item can't define a cycle (no date, or paid less often than monthly).
+ */
+export function payCycle(item) {
+  if (!item?.nextDate || !['weekly', 'fortnightly', 'four-weekly', 'monthly'].includes(item.frequency)) return null;
+  return { anchor: item.nextDate, frequency: item.frequency, name: item.name };
+}
+function cyclePeriods(cycle, from) {
+  const f = FREQUENCIES[cycle.frequency];
+  const at = k => (f.days ? addDays(cycle.anchor, k * f.days) : addMonths(cycle.anchor, k * f.months));
+  let k = 0;
+  while (at(k) > from) k--;
+  while (at(k + 1) <= from) k++;
+  const count = f.days ? Math.max(3, Math.ceil(91 / f.days)) : 3;
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const start = at(k + i), end = at(k + i + 1);
+    out.push({ start, end, label: i === 0 ? 'This pay period' : 'Payday ' + fmtDay(start), sub: 'to ' + fmtDay(addDays(end, -1)), payday: start });
+  }
+  return out;
+}
+
+/**
+ * Time periods for a horizon. The first one starts today, so payments earlier this week or month aren't counted against
+ * today's balance. On the Weeks horizon, a pay cycle turns the columns into pay periods.
+ */
+export function periods(horizon, from, cycle = null) {
+  const out = horizon === 'now' && cycle ? cyclePeriods(cycle, from) : periodBlocks(horizon, from);
   if (out.length) out[0].start = from;
   return out;
 }
@@ -168,27 +195,55 @@ function periodBlocks(horizon, from) {
   return out;
 }
 
+// A payment that's been paid has already left the account (so it's in today's balance); a skipped one won't go out.
+const settled = status => status === 'paid' || status === 'skipped';
+
 /**
- * Project the plan over a horizon. Only confirmed items, accounts and events count.
+ * Every payment of an item between two dates, with any one-off changes applied: paid, skipped, a different amount,
+ * or moved to another date. `orig` is the date it was due before any move.
+ */
+export function payments(plan, item, start, end) {
+  const occ = occurrences(item, addDays(start, -62), addDays(end, 62));
+  if (!occ) return null;
+  const ov = plan.overrides?.[item.id] || {};
+  return occ.map(d => ({ orig: d, date: ov[d]?.date || d, amount: ov[d]?.amount ?? item.amount, status: ov[d]?.status || 'due', changed: !!ov[d] }))
+    .filter(pm => pm.date >= start && pm.date < end);
+}
+
+/**
+ * Project the plan over a horizon. Only confirmed items, accounts and events count. Items in `exclude` are left out
+ * (for what-if previews). Short periods use real payment dates and one-off changes; long periods use monthly averages.
  * Recurring amounts rise with inflation from the second year on.
  */
-export function project(plan, horizon, from = today()) {
+export function project(plan, horizon, from = today(), { cycle = null, exclude = null } = {}) {
   const inflation = plan.settings?.inflation ?? 0.025;
   let balance = liquid(plan);
-  const items = (plan.items || []).filter(i => counts(i));
+  const ps = periods(horizon, from, cycle);
+  const short = ps.every(p => daysBetween(p.start, p.end) <= 92);
+  const items = (plan.items || []).filter(i => counts(i) && !exclude?.has(i.id));
   const events = (plan.events || []).filter(e => e.status === 'confirmed');
-  return periods(horizon, from).map(p => {
+  const pays = new Map(short ? items.map(i => [i, payments(plan, i, ps[0].start, ps.at(-1).end)]) : []);
+  return ps.map(p => {
     const years = Math.max(0, Math.floor(monthsBetween(from, p.start) / 12));
     const factor = Math.pow(1 + inflation, years);
     const tiers = {};
     let moneyIn = 0, moneyOut = 0;
     for (const item of items) {
-      const amt = amountIn(item, p.start, p.end) * (item.frequency === 'once' ? 1 : factor);
-      if (amt <= 0) continue;
+      const list = pays.get(item);
+      let amt, here = [];
+      if (list) {
+        here = list.filter(pm => pm.date >= p.start && pm.date < p.end);
+        if (!here.length) continue;
+        amt = here.filter(pm => !settled(pm.status)).reduce((s, pm) => s + pm.amount, 0) * (item.frequency === 'once' ? 1 : factor);
+      } else {
+        amt = amountIn(item, p.start, p.end) * (item.frequency === 'once' ? 1 : factor);
+        if (amt <= 0) continue;
+      }
       (tiers[item.tier] ||= { total: 0, items: [] });
       tiers[item.tier].total += amt;
-      const dates = daysBetween(p.start, p.end) <= 92 ? occurrences(item, p.start, p.end) : null;
-      tiers[item.tier].items.push({ id: item.id, name: item.name, amount: round(amt), dates: dates || [], parts: item.parts?.length || 0 });
+      // `amount` is what still counts; `full` includes payments already made or skipped, for showing on the chip.
+      const full = list ? here.reduce((s, pm) => s + pm.amount, 0) * (item.frequency === 'once' ? 1 : factor) : amt;
+      tiers[item.tier].items.push({ id: item.id, name: item.name, amount: round(amt), full: round(full), dates: here.map(pm => pm.date), payments: here, parts: item.parts?.length || 0 });
       if (isOut(item)) moneyOut += amt; else moneyIn += amt;
     }
     const evs = events.filter(e => e.date >= p.start && e.date < p.end);
@@ -199,6 +254,20 @@ export function project(plan, horizon, from = today()) {
     balance = round(balance + net);
     return { ...p, opening, tiers, events: evs.map(e => ({ id: e.id, name: e.name, amount: e.amount, direction: e.direction, date: e.date })), in: round(moneyIn), out: round(moneyOut), net, balance };
   });
+}
+
+/** The three answers for the Weeks: what must be paid now, the lowest point ahead, and what could stop. */
+export function answers(plan, from = today(), opts = {}) {
+  const rows = project(plan, 'now', from, opts);
+  const first = rows[0];
+  const must = first.tiers.must;
+  const mustCount = must ? must.items.reduce((n, i) => n + i.payments.filter(pm => !settled(pm.status)).length, 0) : 0;
+  const hasAccounts = (plan.accounts || []).some(a => a.status === 'confirmed');
+  let lowest = null;
+  rows.forEach((r, i) => { if (!lowest || r.balance < lowest.balance) lowest = { balance: r.balance, index: i, label: r.label }; });
+  const couldStop = (plan.items || []).filter(i => i.tier === 'cancel' && counts(i) && !opts.exclude?.has(i.id)).reduce((s, i) => s + monthly(i), 0);
+  const stopped = (plan.items || []).filter(i => opts.exclude?.has(i.id)).reduce((s, i) => s + monthly(i), 0);
+  return { rows, mustNow: must?.total || 0, mustCount, firstLabel: first.label, hasAccounts, lowest: hasAccounts ? lowest : null, couldStop: round(couldStop), stopped: round(stopped) };
 }
 
 export const round = n => Math.round(n * 100) / 100;
