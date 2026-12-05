@@ -122,7 +122,7 @@ export function cleanFrame(raw = {}, order = 0) {
   const frame = { id: id(raw.id), kind, title: str(raw.title, 80), order: Number.isFinite(raw.order) ? raw.order : order, collapsed: !!raw.collapsed, hidden: !!raw.hidden };
   if (kind === 'tier') frame.tier = oneOf(raw.tier, TIER_IDS, 'must');
   // A board's columns can follow a pay cycle: `cycle` is the id of the income item whose paydays split the weeks.
-  if (kind === 'board') { frame.horizon = oneOf(raw.horizon, Object.keys(HORIZONS), 'now'); frame.showAll = !!raw.showAll; if (typeof raw.cycle === 'string' && /^[\w-]{1,64}$/.test(raw.cycle)) frame.cycle = raw.cycle; }
+  if (kind === 'board') { frame.horizon = oneOf(raw.horizon, Object.keys(HORIZONS), 'now'); frame.showAll = !!raw.showAll; if (typeof raw.cycle === 'string' && /^[\w-]{1,64}$/.test(raw.cycle)) frame.cycle = raw.cycle; if (typeof raw.monthCycle === 'string' && /^[\w-]{1,64}$/.test(raw.monthCycle)) frame.monthCycle = raw.monthCycle; }
   if (kind === 'tier' || kind === 'list' || kind === 'events') frame.orientation = raw.orientation === 'horizontal' ? 'horizontal' : raw.orientation === 'vertical' ? 'vertical' : (kind === 'events' ? 'horizontal' : 'vertical');
   if (kind === 'list') frame.members = Array.isArray(raw.members) ? raw.members.filter(m => typeof m === 'string').slice(0, 500) : [];
   if (kind === 'note' || kind === 'sticky') frame.body = text(raw.body, kind === 'sticky' ? 1000 : 5000);

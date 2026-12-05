@@ -5,7 +5,7 @@ import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, month
 import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
 import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy } from './layout.js';
 import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
-import { frame as renderFrame, frameTitle, ICONS, per, card } from './render.js';
+import { frame as renderFrame, frameTitle, ICONS, per, card, boardCycle } from './render.js';
 import { createStage } from './stage.js';
 import { ASSISTANT_PROMPT } from './assistant.js';
 
@@ -297,7 +297,7 @@ function gotoFrame(id, { flash } = {}) {
 /** The projected periods of a board, as it's currently shown. */
 function boardRows(frameId) {
   const f = state.plan.frames.find(x => x.id === frameId);
-  const cycle = f.horizon === 'now' ? payCycle(state.plan.items.find(i => i.id === f.cycle)) : null;
+  const cycle = boardCycle(f, state.plan);
   return project(state.plan, f.horizon, today(), { cycle, exclude: state.whatIf, includeProposed: state.withProposed });
 }
 const changePayment = (pl, itemId, orig, patch) => {
@@ -440,6 +440,13 @@ function frameMenu(anchor, id) {
       { heading: 'Lighter balance includes' },
       { label: 'Budgets only', hint: 'Planned spending like food and fuel', checked: secondIncludes(state.plan) === 'budgets', run: () => commit(p => { p.settings.second = 'budgets'; }, 'The lighter balance now includes budgets only') },
       { label: 'Budgets and buffers', hint: 'Everything, including cushions for the unexpected', checked: secondIncludes(state.plan) === 'all', run: () => commit(p => { p.settings.second = 'all'; }, 'The lighter balance now includes budgets and buffers') },
+      '-'] : []),
+    ...(f.kind === 'board' && f.horizon === 'year' ? [
+      { heading: 'Columns' },
+      { label: 'Calendar months', hint: '1st to the end of the month', checked: !f.monthCycle, run: () => commit(p => { delete p.frames.find(x => x.id === id).monthCycle; delete state.expanded[id]; }) },
+      ...state.plan.items.filter(i => i.tier === 'income' && i.status === 'confirmed' && i.nextDate && ['monthly', 'four-weekly'].includes(i.frequency)).map(i => ({
+        label: `Pay months: ${i.name}`, hint: 'Payday to the day before the next, so each month closes just before pay arrives', checked: f.monthCycle === i.id,
+        run: () => commit(p => { p.frames.find(x => x.id === id).monthCycle = i.id; delete state.expanded[id]; }, 'Months now run payday to payday') })),
       '-'] : []),
     ...(f.kind === 'board' && f.horizon === 'now' ? [
       { heading: 'Columns' },
@@ -618,7 +625,7 @@ function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
       return;
     }
     const act = e.target.closest('[data-do]')?.dataset.do;
-    if (act === 'delete') { close(); commit(pl => { pl.items = pl.items.filter(i => i.id !== it.id); delete pl.overrides?.[it.id]; pl.frames.forEach(f => { if (f.members) f.members = f.members.filter(m => m !== it.id); if (f.cycle === it.id) delete f.cycle; }); }, `Removed ${it.name}. ${UNDO}.`); }
+    if (act === 'delete') { close(); commit(pl => { pl.items = pl.items.filter(i => i.id !== it.id); delete pl.overrides?.[it.id]; pl.frames.forEach(f => { if (f.members) f.members = f.members.filter(m => m !== it.id); if (f.cycle === it.id) delete f.cycle; if (f.monthCycle === it.id) delete f.monthCycle; }); }, `Removed ${it.name}. ${UNDO}.`); }
     if (act === 'cancelled') { close(); commit(pl => { pl.items.find(i => i.id === it.id).status = 'cancelled'; }, `Marked ${it.name} as cancelled`); }
     if (act === 'restore') { close(); commit(pl => { pl.items.find(i => i.id === it.id).status = 'confirmed'; }); }
   });
@@ -943,12 +950,13 @@ function breakdownDialog(frameId, data) {
       const hasAccounts = state.plan.accounts.some(a => a.status === 'confirmed');
       title = p.label + (p.sub ? ` (${p.sub})` : '');
       // The first column starts today: show what already went out earlier this week or month, and what's only an estimate.
-      const first = +data.col === 0 && (f.horizon === 'now' || f.horizon === 'year') && !f.cycle;
-      const gone = first ? goneEarlier(state.plan, today(), f.horizon) : [];
+      const payMonth = f.horizon === 'year' && boardCycle(f, state.plan);
+      const first = +data.col === 0 && (f.horizon === 'now' || f.horizon === 'year') && !(f.horizon === 'now' && f.cycle);
+      const gone = first ? goneEarlier(state.plan, today(), f.horizon, rows[0].natural) : [];
       const spread = Object.values(p.tiers).flatMap(t => t.items).filter(i => i.spread && !i.paidMonths && i.amount > 0 && state.plan.items.find(x => x.id === i.id)?.tier !== 'buffer');
-      const period = f.horizon === 'year' ? 'this month' : 'this week';
+      const period = payMonth ? 'since payday' : f.horizon === 'year' ? 'this month' : 'this week';
       const firstNote = !first ? '' : `
-        ${gone.length ? `<section class="fc-check"><h3>Already gone earlier ${period}</h3><p class="nb-small">These are already in your balance, so they aren’t counted again.</p>
+        ${gone.length ? `<section class="fc-check"><h3>Already gone ${payMonth ? period : 'earlier ' + period}</h3><p class="nb-small">These are already in your balance, so they aren’t counted again.</p>
           <ul class="fc-bd__parts">${gone.map(g => `<li><span>${esc(g.name)} · ${esc(fmtLong(g.date))}</span><b>${g.income ? '+' : '−'}${esc(money(g.amount))}</b></li>`).join('')}</ul></section>` : ''}
         ${spread.length ? `<section class="fc-check"><h3>${spread.length} ${spread.length === 1 ? 'bill has' : 'bills have'} no date</h3>
           <p class="nb-small">So the rest of ${period} is estimated: ${esc(money(Math.round(spread.reduce((s, i) => s + i.amount, 0))))} spread evenly. If ${spread.length === 1 ? 'it’s' : 'they’ve'} already gone out ${period}, mark ${spread.length === 1 ? 'it' : 'them'} as paid.</p>
@@ -1201,6 +1209,7 @@ function quickSetupDialog() {
     close();
     const { frames, layout } = arrange(plan, 'weeks', isSpatial(state.cls) ? state.cls : 'desktop');
     plan.frames = frames;
+    if (payItem?.nextDate && ['monthly', 'four-weekly'].includes(payItem.frequency)) plan.frames.filter(f => f.kind === 'board').forEach(f => { f.monthCycle = payItem.id; });
     if (isSpatial(state.cls)) plan.layouts[state.cls] = layout;
     replacePlan(plan);
     toast('Here are your weeks. Add other bills with + Add.', 3500);

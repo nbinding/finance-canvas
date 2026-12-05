@@ -30,7 +30,7 @@ const fmtDate = s => (s ? new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB',
 export function frameTitle(frame) {
   if (frame.title) return frame.title;
   if (frame.kind === 'tier') return tierById(frame.tier)?.label || 'List';
-  if (frame.kind === 'board') return frame.horizon === 'now' && frame.cycle ? 'Your pay periods' : HORIZONS[frame.horizon]?.detail || 'Horizon';
+  if (frame.kind === 'board') return frame.horizon === 'now' && frame.cycle ? 'Your pay periods' : frame.horizon === 'year' && frame.monthCycle ? 'Your pay months' : HORIZONS[frame.horizon]?.detail || 'Horizon';
   return { runway: 'How long your money lasts', events: 'Coming up', list: 'List', note: 'Note', sticky: 'Sticky note' }[frame.kind];
 }
 
@@ -281,11 +281,17 @@ function accountsCorner(plan) {
     <small>${[debt ? `${abs(debt)} owed` : `${confirmed.length} ${confirmed.length === 1 ? 'account' : 'accounts'}`, waiting ? `${waiting} to confirm` : ''].filter(Boolean).join(' · ')}</small></button>`;
 }
 
+/** The pay cycle a board's columns follow at its current zoom: pay periods on Weeks, pay months on Months. */
+export function boardCycle(frame, plan) {
+  const id = frame.horizon === 'now' ? frame.cycle : frame.horizon === 'year' ? frame.monthCycle : null;
+  const c = id ? payCycle(plan.items.find(i => i.id === id && counts(i))) : null;
+  return c && (frame.horizon === 'now' || ['monthly', 'four-weekly'].includes(c.frequency)) ? c : null;
+}
+
 /** A horizon board: tier rows × period columns, with the Answer strip and Balance line on the Weeks. */
 function boardFrame(frame, plan, pos, ctx) {
   const { cls, mobilePeriod = 0, from, expanded, whatIf } = ctx;
-  const cycleItem = frame.cycle ? plan.items.find(i => i.id === frame.cycle) : null;
-  const cycle = frame.horizon === 'now' ? payCycle(cycleItem) : null;
+  const cycle = boardCycle(frame, plan);
   const opts = { cycle, exclude: whatIf, includeProposed: !!ctx.withProposed };
   const rows = project(plan, frame.horizon, from, opts);
   const days = dailyBalances(plan, rows, opts);

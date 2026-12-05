@@ -246,3 +246,19 @@ test('payments earlier this month are listed as already gone', () => {
   assert.deepEqual(goneEarlier(p, '2026-12-05', 'year').map(g => [g.name, g.date]), [['Rent', '2026-12-01']]);
   assert.equal(project(p, 'year', '2026-12-05')[0].outBills, 0, 'rent on the 1st is not counted again in December');
 });
+
+test('pay months run payday to payday on the Months view', () => {
+  const pay = item({ id: 'pay', tier: 'income', amount: 4000, nextDate: '2026-12-28' });
+  const ps = periods('year', '2026-12-05', payCycle(pay));
+  assert.equal(ps.length, 12);
+  assert.deepEqual([ps[0].natural, ps[0].start, ps[0].end], ['2026-11-28', '2026-12-05', '2026-12-28']);
+  assert.deepEqual([ps[1].start, ps[1].end], ['2026-12-28', '2027-01-28']);
+  const p = plan({ accounts: [{ type: 'current', balance: 1000, status: 'confirmed' }], items: [pay, item({ id: 'rent', amount: 900, nextDate: '2027-01-01' })] });
+  const rows = project(p, 'year', '2026-12-05', { cycle: payCycle(pay) });
+  assert.equal(rows[0].balance, 1000, 'nothing due before payday');
+  assert.equal(rows[1].in, 4000);
+  assert.equal(rows[1].out, 900, 'January rent is paid from the December salary');
+  assert.equal(rows[1].balance, 4100, 'closes the day before the next pay');
+  assert.equal(periods('year', '2026-12-05', payCycle(item({ tier: 'income', frequency: 'weekly', nextDate: '2026-12-11' })))[0].natural, '2026-12-01', 'weekly pay keeps calendar months');
+  assert.equal(goneEarlier(plan({ items: [item({ id: 'r', name: 'Rent', amount: 900, nextDate: '2026-11-30' })] }), '2026-12-05', 'year', '2026-11-28').length, 1, 'since payday, not since the 1st');
+});

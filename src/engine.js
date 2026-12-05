@@ -191,8 +191,29 @@ function cyclePeriods(cycle, from) {
  * today's balance. On the Weeks horizon, a pay cycle turns the columns into pay periods.
  */
 export function periods(horizon, from, cycle = null) {
-  const out = horizon === 'now' && cycle ? cyclePeriods(cycle, from) : periodBlocks(horizon, from);
-  if (out.length) out[0].start = from;
+  const out = horizon === 'now' && cycle ? cyclePeriods(cycle, from)
+    : horizon === 'year' && cycle && ['monthly', 'four-weekly'].includes(cycle.frequency) ? payMonths(cycle, from)
+    : periodBlocks(horizon, from);
+  // `natural` is where the first period really began (last Monday, the 1st, or the last payday), before today.
+  if (out.length) { out[0].natural = out[0].start; out[0].start = from; }
+  return out;
+}
+
+/**
+ * Pay months: on the Months view, each column runs from a payday to the day before the next, for a year.
+ * So each closing balance is the one just before the next pay arrives - the real test of whether it lasts.
+ */
+function payMonths(cycle, from) {
+  const f = FREQUENCIES[cycle.frequency];
+  const at = k => (f.days ? addDays(cycle.anchor, k * f.days) : addMonths(cycle.anchor, k * f.months));
+  let k = 0;
+  while (at(k) > from) k--;
+  while (at(k + 1) <= from) k++;
+  const count = f.days ? 13 : 12, out = [];
+  for (let i = 0; i < count; i++) {
+    const start = at(k + i), end = at(k + i + 1);
+    out.push({ start, end, label: i === 0 ? 'This pay month' : 'Paid ' + fmtDay(start), sub: 'to ' + fmtDay(addDays(end, -1)), payday: start });
+  }
   return out;
 }
 function periodBlocks(horizon, from) {
@@ -375,8 +396,8 @@ export function checks(plan, from = today()) {
  * Payments with a date that went out earlier in the current week or month, before today. They're already in today's
  * balance, so they aren't counted again; listing them shows why the first column's 'out' looks small.
  */
-export function goneEarlier(plan, from, horizon) {
-  const start = horizon === 'year' ? startOfMonth(from) : startOfWeek(from);
+export function goneEarlier(plan, from, horizon, natural = null) {
+  const start = natural || (horizon === 'year' ? startOfMonth(from) : startOfWeek(from));
   if (start >= from) return [];
   const out = [];
   for (const item of (plan.items || []).filter(i => counts(i))) {
