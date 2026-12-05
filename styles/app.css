@@ -449,6 +449,15 @@ body.is-file-over .fc-dropzone { display: grid; }
 /* ---------- ultrawide: keep the dock and toolbar near the middle, where the eyes are ---------- */
 body[data-cls="ultrawide"] .fc-toolbar { left: 50%; right: auto; transform: translateX(-50%); width: min(1600px, calc(100vw - 32px)); }
 
+/* ---------- Columns (ultrawide and desktop): every frame side by side in one row, in reading order ---------- */
+body[data-arrange="columns"] .fc-world { display: flex; flex-direction: row; align-items: flex-start; gap: 24px; width: max-content; }
+body[data-arrange="columns"] .fc-frame { position: relative; flex: none; left: 0; top: 0; }
+body[data-arrange="columns"] .fc-frame:not(.fc-frame--board):not([data-collapsed="true"]) { height: var(--fc-row-h, 720px) !important; }
+body[data-arrange="columns"] .fc-frame.is-moving { z-index: 6; }
+body[data-arrange="columns"] .fc-frame__edge--b { display: none; }
+body[data-arrange="columns"] [data-act="tidy"] { opacity: .4; }
+.fc-tool[aria-pressed="true"] { background: var(--nb-accent); color: var(--nb-accent-ink); box-shadow: var(--fc-accent-edge, none); }
+
 /* ---------- tablet and mobile: frames flow in reading order; the page scrolls natively ---------- */
 body:is([data-cls="tablet"], [data-cls="mobile"]) .fc-stage { overflow: auto; touch-action: auto; padding: calc(var(--fc-toolbar-h) + 16px) 16px 120px; background-image: none !important; }
 body:is([data-cls="tablet"], [data-cls="mobile"]) .fc-world { position: static; transform: none !important; display: grid; gap: 16px; width: auto !important; height: auto !important; }

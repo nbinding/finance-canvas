@@ -62,7 +62,8 @@ function listBody(items, frame, emptyText, addLabel, addAct) {
 // ---------- frames ----------
 function shell(frame, inner, { total = '', drop = '', pos, extraHead = '', style: extraStyle = '' } = {}) {
   const title = frameTitle(frame);
-  const style = [pos ? `left:${pos.x}px;top:${pos.y}px;width:${pos.w}px;height:${pos.h}px${pos.minH ? `;min-height:${pos.minH}px` : ''}` : '', extraStyle].filter(Boolean).join(';');
+  // In Columns the row places frames, so only their width (and a board's minimum height) applies.
+  const style = [pos ? (pos.x != null ? `left:${pos.x}px;top:${pos.y}px;height:${pos.h}px;` : '') + `width:${pos.w}px${pos.minH ? `;min-height:${pos.minH}px` : ''}` : '', extraStyle].filter(Boolean).join(';');
   return `<section class="fc-frame fc-frame--${frame.kind}" id="f-${esc(frame.id)}" data-frame="${esc(frame.id)}" data-kind="${frame.kind}"
       ${frame.orientation ? `data-orientation="${frame.orientation}"` : ''} ${drop ? `data-drop="${drop}"` : ''} ${frame.collapsed ? 'data-collapsed="true"' : ''}
       role="region" aria-labelledby="ft-${esc(frame.id)}" style="${style}">

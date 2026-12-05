@@ -25,6 +25,7 @@ const state = {
   mode: 'plan',
   override: 'auto',
   theme: 'system',
+  arrange: 'free',   // 'free' (place frames anywhere) or 'columns' (one row, in reading order); per device
   accent: ACCENTS[0].hex,
   cls: 'desktop',
   periods: {},
@@ -37,7 +38,7 @@ const state = {
 
 // ---------- device preferences (not part of the plan) ----------
 function readPrefs() { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } }
-function writePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify({ mode: state.mode, override: state.override, theme: state.theme, accent: state.accent })); } catch { /* private mode */ } }
+function writePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify({ mode: state.mode, override: state.override, theme: state.theme, accent: state.accent, arrange: state.arrange })); } catch { /* private mode */ } }
 
 // ---------- appearance (a device preference, not part of the plan) ----------
 function applyAppearance() {
@@ -93,10 +94,38 @@ function ensureLayout(cls) {
   return layout;
 }
 const rectOf = id => state.plan.layouts[state.cls]?.[id];
+/** Columns: every frame side by side in one row, in reading order (the phone's stack, turned sideways). */
+const isColumns = () => state.arrange === 'columns' && isSpatial(state.cls);
+function setArrange(a) {
+  state.arrange = a; writePrefs(); render();
+  requestAnimationFrame(() => fitAll());
+  toast(a === 'columns' ? 'Lined up in columns. Drag a frame’s header to move it along the row.' : 'Frames can go anywhere again');
+}
+/** Every column is as tall as the Weeks (or a comfortable default), and scrolls inside if it needs more. */
+function rowHeight() {
+  const boards = [...worldEl.querySelectorAll('.fc-frame--board')].map(el => el.offsetHeight);
+  worldEl.style.setProperty('--fc-row-h', Math.max(640, ...boards) + 'px');
+}
+/** Columns: dropping a frame moves it to wherever its centre landed along the row. */
+function reorderByDrop(id, dx) {
+  const els = [...worldEl.querySelectorAll(':scope > .fc-frame')];
+  const me = els.find(el => el.dataset.frame === id);
+  const centre = me.offsetLeft + dx + me.offsetWidth / 2;
+  const others = els.filter(el => el !== me);
+  let index = others.findIndex(el => centre < el.offsetLeft + el.offsetWidth / 2);
+  if (index < 0) index = others.length;
+  const ids = others.map(el => el.dataset.frame); ids.splice(index, 0, id);
+  commit(p => {
+    const visibleOrder = ids.map(k => p.frames.find(f => f.id === k));
+    const rest = p.frames.filter(f => !ids.includes(f.id)).sort((a, b) => a.order - b.order);
+    [...visibleOrder, ...rest].forEach((f, i) => { f.order = i; });
+  });
+}
+
 /** Push anything frame `id` now overlaps down the canvas, so frames never sit on top of each other. */
 function settle(p, id) { if (isSpatial(state.cls) && p.layouts[state.cls]?.[id]) p.layouts[state.cls] = pushDown(p.layouts[state.cls], p.frames, id); }
 function tidyUp() {
-  if (!isSpatial(state.cls)) { toast('Frames are already in order on this screen'); return; }
+  if (!isSpatial(state.cls) || isColumns()) { toast('Frames are already lined up in order'); return; }
   commit(p => {
     // Pack for the visible stage (below the toolbar, above the dock), then fit it to the screen.
     const aspect = stageEl.clientWidth / Math.max(200, stageEl.clientHeight - 200);
@@ -117,15 +146,19 @@ function render() {
   document.body.dataset.mode = state.mode;
   document.body.dataset.preview = state.override !== 'auto' && !spatial && deviceClass() !== state.cls ? state.cls : '';
   const layout = ensureLayout(state.cls);
+  const cols = isColumns();
+  document.body.dataset.arrange = cols ? 'columns' : '';
+  document.querySelector('[data-act="arrangeColumns"]')?.setAttribute('aria-pressed', String(cols));
   const ctx = { cls: state.cls, mode: state.mode, periods: state.periods, expanded: state.expanded, whatIf: state.whatIf, from: today() };
   const frames = plan.frames.filter(f => !f.hidden).sort((a, b) => a.order - b.order);
-  worldEl.innerHTML = frames.map(f => renderFrame(f, plan, spatial ? layout[f.id] : null, ctx)).join('');
-  if (spatial) {
+  worldEl.innerHTML = frames.map(f => renderFrame(f, plan, spatial ? (cols ? { w: layout[f.id].w, minH: layout[f.id].minH } : layout[f.id]) : null, ctx)).join('');
+  if (cols) { worldEl.style.width = ''; worldEl.style.height = ''; }
+  else if (spatial) {
     const b = bounds(Object.values(layout));
     worldEl.style.width = b.x + b.w + 'px'; worldEl.style.height = b.y + b.h + 'px';
   } else { worldEl.style.width = ''; worldEl.style.height = ''; }
   stage.apply();
-  syncBoards();
+  if (cols) rowHeight(); else syncBoards();
   renderDock(); renderToolbar(); renderSaved();
   restoreFocus(focus);
 }
@@ -206,13 +239,17 @@ const stage = createStage({
   spatial: () => isSpatial(state.cls),
   editable: () => state.mode === 'plan',
   onView: v => { $('#zoompct').textContent = Math.round(v.scale * 100) + '%'; },
-  getRect: id => ({ ...rectOf(id) }),
-  onFrameMove: (id, rect) => commit(p => {
+  getRect: id => {
+    if (!isColumns()) return { ...rectOf(id) };
+    const el = document.getElementById('f-' + id);
+    return { x: 0, y: 0, w: el.offsetWidth, h: el.offsetHeight }; // dragged relative to its place in the row
+  },
+  onFrameMove: (id, rect) => isColumns() ? reorderByDrop(id, rect.x) : commit(p => {
     const others = Object.entries(p.layouts[state.cls]).filter(([k]) => k !== id).map(([, r]) => r);
     p.layouts[state.cls][id] = snapRect(rect, others);
     settle(p, id);
   }),
-  onFrameResize: (id, rect) => commit(p => {
+  onFrameResize: (id, rect) => isColumns() ? commit(p => { p.layouts[state.cls][id].w = Math.max(240, Math.round(rect.w / GRID) * GRID); }) : commit(p => {
     const next = { ...rect, w: Math.round(rect.w / GRID) * GRID, h: Math.round(rect.h / GRID) * GRID };
     // A board's height follows its content; what the person drags to becomes its minimum height.
     if (p.frames.find(f => f.id === id)?.kind === 'board') next.minH = next.h; else delete next.minH;
@@ -221,6 +258,7 @@ const stage = createStage({
   }),
   // While resizing, show the frames below moving out of the way.
   onFrameResizing: (id, rect) => {
+    if (isColumns()) return;
     const pushed = pushDown({ ...state.plan.layouts[state.cls], [id]: rect }, state.plan.frames, id);
     for (const [k, r] of Object.entries(pushed)) {
       if (k === id) continue;
@@ -233,6 +271,7 @@ const stage = createStage({
 /** Zoom to show everything. On open, fit the width and start at the top instead, so text stays readable on desktop. */
 function fitAll({ start = false } = {}) {
   if (!isSpatial(state.cls)) return;
+  if (isColumns()) return stage.fit({ x: 0, y: 0, w: worldEl.scrollWidth, h: worldEl.scrollHeight }, { max: 1 });
   const layout = state.plan.layouts[state.cls] || {};
   const visible = state.plan.frames.filter(f => layout[f.id]).map(f => ({ ...layout[f.id], h: f.collapsed ? 64 : layout[f.id].h }));
   if (start && state.cls === 'desktop') stage.fit(bounds(visible), { max: 1, min: 0.6, widthOnly: true });
@@ -346,7 +385,8 @@ function fileMenu(anchor) {
 function viewMenu(anchor) {
   const spatial = isSpatial(state.cls);
   openMenu(anchor, [
-    { label: 'Tidy up', hint: 'Line up frames in the rows you’ve made', disabled: !spatial, run: tidyUp },
+    { label: 'Tidy up', hint: 'Pack frames neatly to fit the screen', disabled: !spatial || isColumns(), run: tidyUp },
+    { label: 'Line up as columns', hint: 'Every frame side by side in one row, made for ultrawide', checked: isColumns(), disabled: !spatial, run: () => setArrange(isColumns() ? 'free' : 'columns') },
     { label: 'Appearance…', hint: 'Colour, light or dark', run: appearanceDialog },
     ...(state.plan.frames.some(f => f.hidden) ? ['-', { heading: 'Show on the canvas' }, ...state.plan.frames.filter(f => f.hidden).sort((a, b) => a.order - b.order).map(f => ({
       label: frameTitle(f), hint: f.kind === 'tier' ? 'A list of this row' : '', run: () => { commit(p => { p.frames.find(x => x.id === f.id).hidden = false; }); requestAnimationFrame(() => gotoFrame(f.id, { flash: true })); } }))] : []),
@@ -1169,6 +1209,7 @@ document.addEventListener('click', e => {
     case 'zoomOut': return stage.zoomBy(0.8);
     case 'zoomFit': return fitAll();
     case 'tidy': return tidyUp();
+    case 'arrangeColumns': return setArrange(isColumns() ? 'free' : 'columns');
     case 'appearance': return appearanceDialog();
     case 'frameMenu': return frameMenu(t, frameId);
     case 'addItem': {
@@ -1239,6 +1280,7 @@ worldEl.addEventListener('keydown', e => {
   e.preventDefault();
   const id = grip.closest('[data-frame]').dataset.frame;
   if (!isSpatial(state.cls)) { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') reorder(id, e.key === 'ArrowUp' ? -1 : 1); return; }
+  if (isColumns()) { reorder(id, e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1); requestAnimationFrame(() => document.querySelector(`#f-${CSS.escape(id)} .fc-grip`)?.focus()); return; }
   const step = e.shiftKey ? 64 : GRID, d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
   commit(p => { const r = p.layouts[state.cls][id]; r.x += d[0]; r.y += d[1]; settle(p, id); });
 });
@@ -1297,6 +1339,7 @@ const prefs = readPrefs();
 state.mode = prefs.mode === 'review' ? 'review' : 'plan';
 state.override = ['auto', 'ultrawide', 'desktop', 'tablet', 'mobile'].includes(prefs.override) ? prefs.override : 'auto';
 state.theme = prefs.theme in MODES ? prefs.theme : 'system';
+state.arrange = prefs.arrange === 'columns' ? 'columns' : 'free';
 state.accent = isHex(prefs.accent) ? prefs.accent.toLowerCase() : ACCENTS[0].hex;
 applyAppearance();
 const stored = loadStored();
