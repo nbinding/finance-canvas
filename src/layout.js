@@ -22,6 +22,7 @@ export function defaultSize(frame, cls = 'desktop') {
     case 'runway': return { w: 368, h: 560 };
     case 'board': { const full = BOARD_GUTTER_W + BOARD_COL_W * BOARD_COLS[frame.horizon || 'now'] + 4; return { w: cls === 'ultrawide' ? full : Math.min(full, 1608), h: 600 }; }
     case 'note': return { w: 320, h: 240 };
+    case 'sticky': return { w: 240, h: 240 };
     case 'events': return frame.orientation === 'vertical' ? { w: 304, h: 520 } : { w: 960, h: 232 };
     default: return frame.orientation === 'horizontal' ? { w: 960, h: 232 } : { w: 288, h: 560 };
   }
@@ -76,7 +77,7 @@ export function arrange(plan, template, cls) {
   const tiers = ['must', 'important', 'nice', 'cancel', 'buffer', 'income'].map(t => frames.find(f => f.kind === 'tier' && f.tier === t)).filter(Boolean);
   const runway = frames.filter(f => f.kind === 'runway');
   const events = frames.filter(f => f.kind === 'events');
-  const others = frames.filter(f => f.kind === 'list' || f.kind === 'note').sort((a, b) => a.order - b.order);
+  const others = frames.filter(f => f.kind === 'list' || f.kind === 'note' || f.kind === 'sticky').sort((a, b) => a.order - b.order);
 
   for (const f of frames) f.collapsed = false;
   if (template === 'full') for (const f of tiers) f.hidden = false;
@@ -95,12 +96,12 @@ export function arrange(plan, template, cls) {
 function panorama(frames) {
   const out = {};
   const boards = frames.filter(f => f.kind === 'board');
-  const left = frames.filter(f => f.kind === 'tier' || f.kind === 'list' || f.kind === 'note');
+  const left = frames.filter(f => f.kind === 'tier' || f.kind === 'list' || f.kind === 'note' || f.kind === 'sticky');
   const right = frames.filter(f => f.kind === 'runway' || f.kind === 'events');
   const railH = 1240;
   let x = 0, y = 0, colW = 0;
   for (const f of left) {
-    const s = { w: 304, h: f.kind === 'note' ? 240 : 600 };
+    const s = f.kind === 'sticky' ? { w: 240, h: 240 } : { w: 304, h: f.kind === 'note' ? 240 : 600 };
     if (y > 0 && y + s.h > railH) { y = 0; x += colW + GAP; colW = 0; }
     out[f.id] = { x, y, ...s }; y += s.h + GAP; colW = Math.max(colW, s.w);
   }

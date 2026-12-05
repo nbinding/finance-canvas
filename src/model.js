@@ -19,7 +19,7 @@ export const tierById = id => TIERS.find(t => t.id === id);
 
 export const ACCOUNT_TYPES = { current: 'Current account', savings: 'Savings', cash: 'Cash or wallet', credit: 'Credit card', loan: 'Loan or overdraft' };
 export const SOURCES = { manual: 'Typed in', import: 'Imported', assistant: 'From your assistant', bank: 'From your bank', sample: 'Example' };
-export const FRAME_KINDS = ['runway', 'tier', 'board', 'events', 'list', 'note'];
+export const FRAME_KINDS = ['runway', 'tier', 'board', 'events', 'list', 'note', 'sticky'];
 
 /** Quick-add presets: tap one to fill the form. */
 export const PRESETS = [
@@ -120,7 +120,7 @@ export function cleanFrame(raw = {}, order = 0) {
   if (kind === 'board') { frame.horizon = oneOf(raw.horizon, Object.keys(HORIZONS), 'now'); frame.showAll = !!raw.showAll; if (typeof raw.cycle === 'string' && /^[\w-]{1,64}$/.test(raw.cycle)) frame.cycle = raw.cycle; }
   if (kind === 'tier' || kind === 'list' || kind === 'events') frame.orientation = raw.orientation === 'horizontal' ? 'horizontal' : raw.orientation === 'vertical' ? 'vertical' : (kind === 'events' ? 'horizontal' : 'vertical');
   if (kind === 'list') frame.members = Array.isArray(raw.members) ? raw.members.filter(m => typeof m === 'string').slice(0, 500) : [];
-  if (kind === 'note') frame.body = text(raw.body, 5000);
+  if (kind === 'note' || kind === 'sticky') frame.body = text(raw.body, kind === 'sticky' ? 1000 : 5000);
   return frame;
 }
 

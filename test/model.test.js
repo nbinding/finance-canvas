@@ -54,3 +54,9 @@ test('items keep a cleaned list of parts', () => {
   assert.equal(i.parts[2].name, 'Part');
   assert.equal(cleanItem({ name: 'x', parts: [] }).parts, undefined);
 });
+
+test('sticky notes keep their text', () => {
+  const p = normalisePlan({ format: 'finance-canvas', version: 1, frames: [{ id: 's1', kind: 'sticky', body: 'Call the council', order: 0 }] });
+  assert.equal(p.frames[0].kind, 'sticky');
+  assert.equal(p.frames[0].body, 'Call the council');
+});

@@ -22,6 +22,7 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
   - coming up
   - custom lists
   - notes
+  - sticky notes: a classic yellow Post-it for quick reminders (*+ Add → A sticky note*)
 - **Layouts per device class.**
   - **Ultrawide** opens in *Panorama*. **Desktop** fits its width on open.
   - **Tablet** and **phone** flow the frames in reading order.

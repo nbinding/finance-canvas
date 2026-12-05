@@ -31,7 +31,7 @@ export function frameTitle(frame) {
   if (frame.title) return frame.title;
   if (frame.kind === 'tier') return tierById(frame.tier)?.label || 'List';
   if (frame.kind === 'board') return frame.horizon === 'now' && frame.cycle ? 'Your pay periods' : HORIZONS[frame.horizon]?.detail || 'Horizon';
-  return { runway: 'How long your money lasts', events: 'Coming up', list: 'List', note: 'Note' }[frame.kind];
+  return { runway: 'How long your money lasts', events: 'Coming up', list: 'List', note: 'Note', sticky: 'Sticky note' }[frame.kind];
 }
 
 // ---------- cards ----------
@@ -60,9 +60,9 @@ function listBody(items, frame, emptyText, addLabel, addAct) {
 }
 
 // ---------- frames ----------
-function shell(frame, inner, { total = '', drop = '', pos, extraHead = '' } = {}) {
+function shell(frame, inner, { total = '', drop = '', pos, extraHead = '', style: extraStyle = '' } = {}) {
   const title = frameTitle(frame);
-  const style = pos ? `left:${pos.x}px;top:${pos.y}px;width:${pos.w}px;height:${pos.h}px${pos.minH ? `;min-height:${pos.minH}px` : ''}` : '';
+  const style = [pos ? `left:${pos.x}px;top:${pos.y}px;width:${pos.w}px;height:${pos.h}px${pos.minH ? `;min-height:${pos.minH}px` : ''}` : '', extraStyle].filter(Boolean).join(';');
   return `<section class="fc-frame fc-frame--${frame.kind}" id="f-${esc(frame.id)}" data-frame="${esc(frame.id)}" data-kind="${frame.kind}"
       ${frame.orientation ? `data-orientation="${frame.orientation}"` : ''} ${drop ? `data-drop="${drop}"` : ''} ${frame.collapsed ? 'data-collapsed="true"' : ''}
       role="region" aria-labelledby="ft-${esc(frame.id)}" style="${style}">
@@ -98,10 +98,13 @@ function listFrame(frame, plan, pos) {
 }
 
 function noteFrame(frame, plan, pos, { mode }) {
+  const sticky = frame.kind === 'sticky';
   const inner = mode === 'plan'
-    ? `<label class="nb-sr-only" for="n-${esc(frame.id)}">Note</label><textarea class="fc-note" id="n-${esc(frame.id)}" data-note="${esc(frame.id)}" placeholder="Anything you want to remember…">${esc(frame.body || '')}</textarea>`
+    ? `<label class="nb-sr-only" for="n-${esc(frame.id)}">${sticky ? 'Sticky note' : 'Note'}</label><textarea class="fc-note" id="n-${esc(frame.id)}" data-note="${esc(frame.id)}" placeholder="${sticky ? 'Jot it down…' : 'Anything you want to remember…'}">${esc(frame.body || '')}</textarea>`
     : `<p class="fc-note fc-note--read">${esc(frame.body || '')}</p>`;
-  return shell(frame, inner, { pos });
+  // Stickies sit at a slight angle, like a real Post-it; the angle comes from the id, so it's the same every time.
+  const tilt = sticky ? ([...frame.id].reduce((s, c) => s + c.charCodeAt(0), 0) % 5 - 2) * 0.6 : 0;
+  return shell(frame, inner, { pos, style: tilt ? `--fc-tilt:${tilt}deg` : '' });
 }
 
 function eventsFrame(frame, plan, pos) {
@@ -302,7 +305,7 @@ export function frame(frameObj, plan, pos, ctx) {
   switch (frameObj.kind) {
     case 'tier': return tierFrame(frameObj, plan, pos);
     case 'list': return listFrame(frameObj, plan, pos);
-    case 'note': return noteFrame(frameObj, plan, pos, ctx);
+    case 'note': case 'sticky': return noteFrame(frameObj, plan, pos, ctx);
     case 'events': return eventsFrame(frameObj, plan, pos);
     case 'runway': return runwayFrame(frameObj, plan, pos);
     case 'board': return boardFrame(frameObj, plan, pos, { ...ctx, expanded: ctx.expanded?.[frameObj.id] });

@@ -372,6 +372,7 @@ function addMenu(anchor) {
     '-',
     { label: 'A list', hint: 'Group cards your own way', run: () => frameNameDialog(null, 'list') },
     { label: 'A note', run: () => addFrame({ kind: 'note', title: 'Note' }) },
+    { label: 'A sticky note', hint: 'A yellow Post-it for quick reminders', run: () => { const f = addFrame({ kind: 'sticky' }); setTimeout(() => document.getElementById('n-' + f.id)?.focus({ preventScroll: true }), 350); } },
     { label: 'Another board', hint: 'Weeks, months or years across', run: () => addFrame({ kind: 'board', horizon: 'year' }) },
     '-',
     { label: 'Suggestions from your AI assistant…', run: assistantDialog },
@@ -398,9 +399,9 @@ function frameMenu(anchor, id) {
     { label: 'Zoom to this', disabled: !spatial, run: () => gotoFrame(id) },
     { label: 'Earlier in reading order', disabled: idx === 0, run: () => reorder(id, -1) },
     { label: 'Later in reading order', disabled: idx === sorted.length - 1, run: () => reorder(id, 1) },
-    ...(['list', 'note', 'board', 'events'].includes(f.kind) ? [{ label: 'Rename…', run: () => frameNameDialog(f) }] : []),
+    ...(['list', 'note', 'sticky', 'board', 'events'].includes(f.kind) ? [{ label: 'Rename…', run: () => frameNameDialog(f) }] : []),
     ...(['tier', 'runway', 'events'].includes(f.kind) ? ['-', { label: 'Hide', hint: 'Show it again from View', run: () => commit(p => { p.frames.find(x => x.id === id).hidden = true; for (const l of Object.values(p.layouts)) delete l[id]; }, `Hid ${frameTitle(f)}. Find it under View.`) }] : []),
-    ...(['list', 'note', 'board'].includes(f.kind) ? ['-', { label: 'Remove', danger: true, run: () => commit(p => { p.frames = p.frames.filter(x => x.id !== id); for (const l of Object.values(p.layouts)) delete l[id]; }, `Removed ${frameTitle(f)}. ⌘Z to undo.`) }] : []),
+    ...(['list', 'note', 'sticky', 'board'].includes(f.kind) ? ['-', { label: 'Remove', danger: true, run: () => commit(p => { p.frames = p.frames.filter(x => x.id !== id); for (const l of Object.values(p.layouts)) delete l[id]; }, `Removed ${frameTitle(f)}. ⌘Z to undo.`) }] : []),
   ]);
 }
 
