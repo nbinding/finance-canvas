@@ -418,18 +418,34 @@ body[data-cls="tablet"] .fc-strip { grid-template-columns: repeat(3, minmax(0, 1
 .fc-primary { box-shadow: 0 10px 26px rgb(0 0 0 / .14), 0 0 44px 16px var(--fc-glow), var(--fc-accent-edge, 0 0 0 0 transparent); }
 .nb-toast { box-shadow: 0 10px 30px rgb(0 0 0 / .18), 0 0 40px 14px var(--fc-glow); }
 .fc-veil { position: fixed; left: 0; right: 0; z-index: 8; pointer-events: none; }
-.fc-veil--top { top: 0; height: 104px; background: linear-gradient(to bottom, color-mix(in srgb, var(--fc-canvas) 92%, transparent) 0%, color-mix(in srgb, var(--fc-canvas) 55%, transparent) 55%, transparent 100%);
-  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent); mask-image: linear-gradient(to bottom, #000 45%, transparent); }
-.fc-veil--bottom { bottom: 0; height: 140px; background: linear-gradient(to top, color-mix(in srgb, var(--fc-canvas) 92%, transparent) 0%, color-mix(in srgb, var(--fc-canvas) 50%, transparent) 55%, transparent 100%);
-  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); -webkit-mask-image: linear-gradient(to top, #000 45%, transparent); mask-image: linear-gradient(to top, #000 45%, transparent); }
+.fc-veil--top { top: 0; height: 100px; --fc-veil-dir: to top; }
+/* The bottom fade follows the dock: its height plus a short fall-off above it (set from app.js). */
+.fc-veil--bottom { bottom: 0; height: calc(var(--fc-dock-h, 84px) + 56px); --fc-veil-dir: to bottom; }
+/* Progressive blur: seven layers, each twice as blurry as the last, each fading in over a band nearer the screen edge.
+   Content just under the controls is barely softened; at the very edge it's fully frosted. No visible steps. */
+.fc-veil > i, .fc-veil > b { position: absolute; inset: 0; }
+.fc-veil > i:nth-child(1) { -webkit-backdrop-filter: blur(0.5px); backdrop-filter: blur(0.5px); -webkit-mask-image: linear-gradient(var(--fc-veil-dir), transparent 0%, #000 12.5%, #000 25.0%, transparent 37.5%); mask-image: linear-gradient(var(--fc-veil-dir), transparent 0%, #000 12.5%, #000 25.0%, transparent 37.5%); }
+.fc-veil > i:nth-child(2) { -webkit-backdrop-filter: blur(1px); backdrop-filter: blur(1px); -webkit-mask-image: linear-gradient(var(--fc-veil-dir), transparent 12.5%, #000 25.0%, #000 37.5%, transparent 50.0%); mask-image: linear-gradient(var(--fc-veil-dir), transparent 12.5%, #000 25.0%, #000 37.5%, transparent 50.0%); }
+.fc-veil > i:nth-child(3) { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); -webkit-mask-image: linear-gradient(var(--fc-veil-dir), transparent 25.0%, #000 37.5%, #000 50.0%, transparent 62.5%); mask-image: linear-gradient(var(--fc-veil-dir), transparent 25.0%, #000 37.5%, #000 50.0%, transparent 62.5%); }
+.fc-veil > i:nth-child(4) { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); -webkit-mask-image: linear-gradient(var(--fc-veil-dir), transparent 37.5%, #000 50.0%, #000 62.5%, transparent 75.0%); mask-image: linear-gradient(var(--fc-veil-dir), transparent 37.5%, #000 50.0%, #000 62.5%, transparent 75.0%); }
+.fc-veil > i:nth-child(5) { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); -webkit-mask-image: linear-gradient(var(--fc-veil-dir), transparent 50.0%, #000 62.5%, #000 75.0%, transparent 87.5%); mask-image: linear-gradient(var(--fc-veil-dir), transparent 50.0%, #000 62.5%, #000 75.0%, transparent 87.5%); }
+.fc-veil > i:nth-child(6) { -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); -webkit-mask-image: linear-gradient(var(--fc-veil-dir), transparent 62.5%, #000 75.0%, #000 87.5%, transparent 100%); mask-image: linear-gradient(var(--fc-veil-dir), transparent 62.5%, #000 75.0%, #000 87.5%, transparent 100%); }
+.fc-veil > i:nth-child(7) { -webkit-backdrop-filter: blur(32px); backdrop-filter: blur(32px); -webkit-mask-image: linear-gradient(var(--fc-veil-dir), transparent 75.0%, #000 87.5%); mask-image: linear-gradient(var(--fc-veil-dir), transparent 75.0%, #000 87.5%); }
+/* Tint in the canvas colour, eased (not linear) so the fall-off has no band where it stops. */
+.fc-veil > b { background: linear-gradient(var(--fc-veil-edge),
+  color-mix(in srgb, var(--fc-canvas) 88%, transparent) 0%, color-mix(in srgb, var(--fc-canvas) 80%, transparent) 18%,
+  color-mix(in srgb, var(--fc-canvas) 62%, transparent) 36%, color-mix(in srgb, var(--fc-canvas) 40%, transparent) 54%,
+  color-mix(in srgb, var(--fc-canvas) 20%, transparent) 72%, color-mix(in srgb, var(--fc-canvas) 6%, transparent) 88%, transparent 100%); }
+.fc-veil--top { --fc-veil-edge: to bottom; }
+.fc-veil--bottom { --fc-veil-edge: to top; }
 body[data-cls="mobile"] .fc-toolbar { background: none; }
 body[data-cls="mobile"] .fc-dock { background: var(--fc-glass-strong); }
-body[data-preview] .fc-veil { left: 50%; right: auto; width: var(--fc-preview-w, 390px); transform: translateX(-50%); }
+body:is([data-preview="tablet"], [data-preview="mobile"]) .fc-veil { left: 50%; right: auto; width: var(--fc-preview-w, 390px); transform: translateX(-50%); }
 body[data-preview="tablet"] { --fc-preview-w: 1024px; }
 /* People who ask for less transparency get solid controls. */
 @media (prefers-reduced-transparency: reduce) {
   .fc-panel, .fc-dock, .fc-menu { background: var(--nb-surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .fc-veil { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .fc-veil > i { display: none; }
 }
 
 /* ---------- dock: one next action ---------- */

@@ -226,6 +226,9 @@ function renderDock() {
     <span class="fc-dock__status">${st.stable ? `<span class="nb-status nb-status--done nb-status--sm" aria-hidden="true">${ICONS.check}</span>` : '<span class="nb-status nb-status--now nb-status--sm" aria-hidden="true"></span>'}
       <span class="fc-dock__text">${esc(describeRunway(st.runway))}</span></span>
     <button class="nb-button fc-dock__btn" data-act="${a.act}" ${a.tier ? `data-tier="${a.tier}"` : ''}>${esc(a.label)}</button>`;
+  // Let the bottom fade reach just above the dock, however tall it is on this screen.
+  const dock = $('#dock'), top = dock.getBoundingClientRect().top;
+  document.documentElement.style.setProperty('--fc-dock-h', Math.max(60, Math.round(innerHeight - top)) + 'px');
 }
 function renderToolbar() {
   $('#planname').textContent = state.plan.meta.name;
