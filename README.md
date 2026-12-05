@@ -26,7 +26,9 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
   - **Ultrawide** opens in *Panorama*. **Desktop** fits its width on open.
   - **Tablet** and **phone** flow the frames in reading order.
   - Moving frames on one device class never disturbs another. Use *View → Layout for…* to preview the tablet or phone layout on a big screen.
-- **Templates** (*View → Arrange*): Emergency, Full picture, Panorama.
+- **Frames never overlap.** Resizing or dropping a frame pushes whatever it lands on down the canvas, live as you drag. **Tidy up** (bottom left, or in *View*) lines frames up again in the rows you've made, and sets the reading order that tablet and phone follow.
+- **Templates** (*View → Start again from a layout*): Emergency, Full picture, Panorama.
+- **Appearance** (*View → Appearance…*): System, Light or Dark, plus nine accent colours or your own. All the other colours are worked out from the accent, and contrast is checked automatically: text at least 4.5:1, shapes 3:1. This setting is saved on the device, not in the plan file.
 - **Runway and emergency mode.** "Your money covers about 8 weeks of essentials", with the working shown underneath.
 - **Bring your own AI.** *File → Bring in from your AI assistant* gives you a message to paste into Claude (with a finance connector such as Era Context). You paste its JSON reply back in. Everything it sends arrives as dotted *suggestions* that don't count until you confirm them.
 - **Import and export.** *File → Save a copy* saves the plan as a JSON file. You can open a file from the File menu or drop it onto the window.
@@ -51,6 +53,7 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
 | `src/render.js` | HTML for frames and cards (every value escaped) |
 | `src/app.js` | State, saving, menus, dialogs, import and export |
 | `src/assistant.js` | The message people send to their AI assistant |
+| `src/theme.js` | Builds light and dark palettes from one accent colour, with contrast checks |
 | `ds/` | A copy of the [nbinding design system](https://nbinding.github.io/nbinding-design-system/) (Stead look) |
 | `samples/` | Example plans: Sam (separating), Alex (bereaved), Jo (new single parent) |
 | `docs/FORMAT.md` | The plan and suggestion JSON formats |

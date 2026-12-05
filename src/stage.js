@@ -1,7 +1,7 @@
 // The stage: pan and zoom (from App Profiler, moved to pointer events so touch and pen work), frame move and resize,
 // and dragging cards between lists. Only active in the spatial layouts; tablet and mobile scroll natively.
 
-export function createStage({ stage, world, onView, getRect, onFrameMove, onFrameResize, onCardDrop, spatial, editable }) {
+export function createStage({ stage, world, onView, getRect, onFrameMove, onFrameResize, onFrameResizing, onCardDrop, spatial, editable }) {
   const view = { scale: 0.8, x: 40, y: 96 };
   let spaceDown = false;
 
@@ -119,6 +119,7 @@ export function createStage({ stage, world, onView, getRect, onFrameMove, onFram
       if (mode === 'move') rect = { ...start, x: start.x + dx, y: start.y + dy };
       else rect = { ...start, w: Math.max(240, start.w + dx), h: Math.max(160, start.h + dy) };
       Object.assign(el.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px' });
+      if (mode === 'resize') onFrameResizing?.(id, rect);
     }, () => {
       el.classList.remove('is-moving', 'is-resizing');
       if (moved) (mode === 'move' ? onFrameMove : onFrameResize)(id, rect);

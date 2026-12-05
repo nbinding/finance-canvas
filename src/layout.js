@@ -143,3 +143,57 @@ export function bounds(rects) {
   const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));
   return { x, y, w: Math.max(...rects.map(r => r.x + r.w)) - x, h: Math.max(...rects.map(r => r.y + r.h)) - y };
 }
+
+// ---------- keeping frames apart ----------
+const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * After a frame grows or lands somewhere, push anything it now overlaps straight down, and keep pushing
+ * whatever those land on, so frames never sit on top of each other. Only moves frames down; Tidy closes gaps.
+ * Returns a new layout object; the frame `id` itself never moves.
+ */
+export function pushDown(layout, frames, id) {
+  const out = Object.fromEntries(Object.entries(layout).map(([k, r]) => [k, { ...r }]));
+  const collapsed = new Set(frames.filter(f => f.collapsed).map(f => f.id));
+  const eff = k => (collapsed.has(k) ? { ...out[k], h: HEADER_H } : out[k]);
+  const queue = [id];
+  for (let guard = 0; queue.length && guard < 5000; guard++) {
+    const a = queue.shift(), ra = eff(a);
+    for (const b of Object.keys(out)) {
+      if (b === a || b === id || !overlaps(ra, eff(b))) continue;
+      out[b].y = Math.ceil((ra.y + ra.h + GAP) / GRID) * GRID;
+      queue.push(b);
+    }
+  }
+  return out;
+}
+
+/**
+ * Tidy up: keep the rows the person made, but line them up. Frames are grouped into rows by where they sit now,
+ * each row is packed left to right from the left edge with even gaps, and rows stack with even gaps.
+ * Returns the new layout and the reading order (row by row, left to right), which tablet and phone then follow.
+ */
+export function tidy(layout, frames) {
+  const collapsed = new Set(frames.filter(f => f.collapsed).map(f => f.id));
+  const h = k => (collapsed.has(k) ? HEADER_H : layout[k].h);
+  const ids = frames.map(f => f.id).filter(k => layout[k]).sort((a, b) => layout[a].y - layout[b].y || layout[a].x - layout[b].x);
+  const rows = [];
+  for (const k of ids) {
+    const row = rows.at(-1);
+    // A frame belongs to the current row if its top is within half the height of the shorter of it and the row's first frame.
+    if (row && layout[k].y < layout[row[0]].y + Math.min(h(row[0]), h(k)) / 2) row.push(k);
+    else rows.push([k]);
+  }
+  const out = {}, order = [];
+  let y = 0;
+  for (const row of rows) {
+    row.sort((a, b) => layout[a].x - layout[b].x);
+    let x = 0, rowH = 0;
+    for (const k of row) {
+      out[k] = { ...layout[k], x, y };
+      x += layout[k].w + GAP; rowH = Math.max(rowH, h(k)); order.push(k);
+    }
+    y += rowH + GAP;
+  }
+  return { layout: out, order };
+}

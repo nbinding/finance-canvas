@@ -3,7 +3,8 @@
 import { overlay, toast, copy, onHold, esc, money, amountWords, mark } from '../ds/js/nb.js';
 import { FREQUENCIES, HORIZONS, describeRunway, stability, today } from './engine.js';
 import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid } from './model.js';
-import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID } from './layout.js';
+import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy } from './layout.js';
+import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
 import { frame as renderFrame, frameTitle, ICONS, per } from './render.js';
 import { createStage } from './stage.js';
 import { ASSISTANT_PROMPT } from './assistant.js';
@@ -23,6 +24,8 @@ const state = {
   plan: null,
   mode: 'plan',
   override: 'auto',
+  theme: 'system',
+  accent: ACCENTS[0].hex,
   cls: 'desktop',
   periods: {},
   history: [],
@@ -31,7 +34,18 @@ const state = {
 
 // ---------- device preferences (not part of the plan) ----------
 function readPrefs() { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } }
-function writePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify({ mode: state.mode, override: state.override })); } catch { /* private mode */ } }
+function writePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify({ mode: state.mode, override: state.override, theme: state.theme, accent: state.accent })); } catch { /* private mode */ } }
+
+// ---------- appearance (a device preference, not part of the plan) ----------
+function applyAppearance() {
+  const root = document.documentElement;
+  if (state.theme === 'light' || state.theme === 'dark') root.dataset.theme = state.theme; else delete root.dataset.theme;
+  let style = document.getElementById('fc-theme');
+  if (!style) { style = document.createElement('style'); style.id = 'fc-theme'; document.head.append(style); }
+  style.textContent = themeCss(state.accent);
+  const meta = document.querySelector('meta[name="theme-color"][media*="light"]');
+  if (meta) meta.content = getComputedStyle(root).getPropertyValue('--nb-accent').trim() || state.accent;
+}
 
 // ---------- saving ----------
 let saveTimer;
@@ -76,6 +90,16 @@ function ensureLayout(cls) {
   return layout;
 }
 const rectOf = id => state.plan.layouts[state.cls]?.[id];
+/** Push anything frame `id` now overlaps down the canvas, so frames never sit on top of each other. */
+function settle(p, id) { if (isSpatial(state.cls) && p.layouts[state.cls]?.[id]) p.layouts[state.cls] = pushDown(p.layouts[state.cls], p.frames, id); }
+function tidyUp() {
+  if (!isSpatial(state.cls)) { toast('Frames are already in order on this screen'); return; }
+  commit(p => {
+    const { layout, order } = tidy(p.layouts[state.cls], p.frames);
+    p.layouts[state.cls] = layout;
+    order.forEach((id, i) => { p.frames.find(f => f.id === id).order = i; });
+  }, 'Tidied up');
+}
 
 // ---------- render ----------
 function render() {
@@ -146,8 +170,18 @@ const stage = createStage({
   onFrameMove: (id, rect) => commit(p => {
     const others = Object.entries(p.layouts[state.cls]).filter(([k]) => k !== id).map(([, r]) => r);
     p.layouts[state.cls][id] = snapRect(rect, others);
+    settle(p, id);
   }),
-  onFrameResize: (id, rect) => commit(p => { p.layouts[state.cls][id] = { ...rect, w: Math.round(rect.w / GRID) * GRID, h: Math.round(rect.h / GRID) * GRID }; }),
+  onFrameResize: (id, rect) => commit(p => { p.layouts[state.cls][id] = { ...rect, w: Math.round(rect.w / GRID) * GRID, h: Math.round(rect.h / GRID) * GRID }; settle(p, id); }),
+  // While resizing, show the frames below moving out of the way.
+  onFrameResizing: (id, rect) => {
+    const pushed = pushDown({ ...state.plan.layouts[state.cls], [id]: rect }, state.plan.frames, id);
+    for (const [k, r] of Object.entries(pushed)) {
+      if (k === id) continue;
+      const el = document.getElementById('f-' + k);
+      if (el) { el.style.top = r.y + 'px'; el.classList.toggle('is-pushed', r.y !== state.plan.layouts[state.cls][k].y); }
+    }
+  },
   onCardDrop: (itemId, fromId, toId) => moveItem(itemId, fromId, toId),
 });
 /** Zoom to show everything. On open, fit the width and start at the top instead, so text stays readable on desktop. */
@@ -231,7 +265,10 @@ function fileMenu(anchor) {
 function viewMenu(anchor) {
   const spatial = isSpatial(state.cls);
   openMenu(anchor, [
-    { heading: 'Arrange' },
+    { label: 'Tidy up', hint: 'Line up frames in the rows you’ve made', disabled: !spatial, run: tidyUp },
+    { label: 'Appearance…', hint: 'Colour, light or dark', run: appearanceDialog },
+    '-',
+    { heading: 'Start again from a layout' },
     ...Object.entries(TEMPLATES).map(([k, t]) => ({ label: t.label, hint: t.hint, run: () => applyTemplate(k) })),
     '-',
     { heading: 'Mode' },
@@ -266,7 +303,7 @@ function frameMenu(anchor, id) {
       { label: 'Run across', hint: 'Left to right', checked: f.orientation === 'horizontal', run: () => setOrientation(f, 'horizontal') },
       { label: 'Run down', hint: 'Top to bottom', checked: f.orientation !== 'horizontal', run: () => setOrientation(f, 'vertical') },
       '-'] : []),
-    { label: f.collapsed ? 'Expand' : 'Collapse', run: () => commit(p => { p.frames.find(x => x.id === id).collapsed = !f.collapsed; }) },
+    { label: f.collapsed ? 'Expand' : 'Collapse', run: () => commit(p => { p.frames.find(x => x.id === id).collapsed = !f.collapsed; settle(p, id); }) },
     { label: 'Zoom to this', disabled: !spatial, run: () => gotoFrame(id) },
     { label: 'Earlier in reading order', disabled: idx === 0, run: () => reorder(id, -1) },
     { label: 'Later in reading order', disabled: idx === sorted.length - 1, run: () => reorder(id, 1) },
@@ -280,6 +317,7 @@ function setOrientation(f, o) {
     const fr = p.frames.find(x => x.id === f.id); fr.orientation = o;
     const r = p.layouts[state.cls]?.[f.id];
     if (r) { const s = defaultSize(fr, state.cls); Object.assign(r, { w: s.w, h: s.h }); }
+    settle(p, f.id);
   });
 }
 function reorder(id, step) {
@@ -658,6 +696,37 @@ function searchDialog() {
   draw();
 }
 
+function appearanceDialog() {
+  const custom = !ACCENTS.some(a => a.hex === state.accent);
+  dialog('Appearance', `
+    <form class="nb-stack" id="lookform">
+      <fieldset class="fc-fieldset"><legend class="nb-field__label">Light or dark</legend>
+        <div class="nb-segmented" role="radiogroup">${Object.entries(MODES).map(([k, l]) => `<label class="fc-seg-radio"><input type="radio" name="theme" value="${k}" ${state.theme === k ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>
+      </fieldset>
+      <fieldset class="fc-fieldset"><legend class="nb-field__label">Colour</legend>
+        <div class="fc-swatches">
+          ${ACCENTS.map(a => `<label class="fc-swatch"><input type="radio" name="accent" value="${a.hex}" ${state.accent === a.hex ? 'checked' : ''}><span class="fc-swatch__dot" style="background:${a.hex}"></span><span>${esc(a.label)}</span></label>`).join('')}
+          <label class="fc-swatch"><input type="radio" name="accent" value="custom" ${custom ? 'checked' : ''}><span class="fc-swatch__dot fc-swatch__dot--custom" style="background:${esc(custom ? state.accent : '#ffffff')}"></span><span>Your own</span></label>
+        </div>
+        <label class="nb-field fc-custom" ${custom ? '' : 'hidden'}><span class="nb-field__label">Pick a colour</span><input type="color" class="fc-color" name="custom" value="${esc(state.accent)}"></label>
+        <p class="nb-field__hint">Text and buttons adjust automatically so they stay easy to read.</p>
+      </fieldset>
+      <div class="nb-dialog__actions"><button class="nb-button" data-nb-close type="button">Done</button></div>
+    </form>`);
+  const form = $('#lookform');
+  const update = () => {
+    const fd = new FormData(form);
+    state.theme = fd.get('theme') in MODES ? fd.get('theme') : 'system';
+    const pick = fd.get('accent'), customField = form.querySelector('.fc-custom');
+    customField.hidden = pick !== 'custom';
+    const hex = pick === 'custom' ? fd.get('custom') : pick;
+    if (isHex(hex)) { state.accent = hex.toLowerCase(); form.querySelector('.fc-swatch__dot--custom').style.background = pick === 'custom' ? hex : '#ffffff'; }
+    applyAppearance(); writePrefs();
+  };
+  form.addEventListener('input', update);
+  form.addEventListener('change', update);
+}
+
 function welcomeDialog() {
   const close = dialog('Let’s take this one step at a time', `
     <div class="nb-stack">
@@ -734,6 +803,8 @@ document.addEventListener('click', e => {
     case 'zoomIn': return stage.zoomBy(1.25);
     case 'zoomOut': return stage.zoomBy(0.8);
     case 'zoomFit': return fitAll();
+    case 'tidy': return tidyUp();
+    case 'appearance': return appearanceDialog();
     case 'frameMenu': return frameMenu(t, frameId);
     case 'addItem': {
       const fr = state.plan.frames.find(f => f.id === frameId);
@@ -745,7 +816,7 @@ document.addEventListener('click', e => {
     case 'review': return reviewDialog();
     case 'export': return exportPlan();
     case 'gotoTier': { const f = state.plan.frames.find(x => x.kind === 'tier' && x.tier === t.dataset.tier); if (f) gotoFrame(f.id, { flash: true }); return; }
-    case 'horizon': return commit(p => { p.frames.find(f => f.id === frameId).horizon = t.dataset.horizon; const r = p.layouts[state.cls]?.[frameId]; if (r) r.w = Math.max(r.w, defaultSize({ kind: 'board', horizon: t.dataset.horizon }, state.cls).w); });
+    case 'horizon': return commit(p => { p.frames.find(f => f.id === frameId).horizon = t.dataset.horizon; const r = p.layouts[state.cls]?.[frameId]; if (r) r.w = Math.max(r.w, defaultSize({ kind: 'board', horizon: t.dataset.horizon }, state.cls).w); settle(p, frameId); });
     case 'period': state.periods[frameId] = (state.periods[frameId] || 0) + Number(t.dataset.step); return render();
     case 'confirm': case 'dismiss': {
       const c = t.closest('[data-item], [data-event]');
@@ -771,7 +842,7 @@ worldEl.addEventListener('keydown', e => {
   const id = grip.closest('[data-frame]').dataset.frame;
   if (!isSpatial(state.cls)) { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') reorder(id, e.key === 'ArrowUp' ? -1 : 1); return; }
   const step = e.shiftKey ? 64 : GRID, d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-  commit(p => { const r = p.layouts[state.cls][id]; r.x += d[0]; r.y += d[1]; });
+  commit(p => { const r = p.layouts[state.cls][id]; r.x += d[0]; r.y += d[1]; settle(p, id); });
 });
 
 let noteTimer;
@@ -801,6 +872,9 @@ $('#brandmark').innerHTML = mark(24);
 const prefs = readPrefs();
 state.mode = prefs.mode === 'review' ? 'review' : 'plan';
 state.override = ['auto', 'ultrawide', 'desktop', 'tablet', 'mobile'].includes(prefs.override) ? prefs.override : 'auto';
+state.theme = prefs.theme in MODES ? prefs.theme : 'system';
+state.accent = isHex(prefs.accent) ? prefs.accent.toLowerCase() : ACCENTS[0].hex;
+applyAppearance();
 const stored = loadStored();
 state.plan = stored || createPlan();
 lastCls = currentClass();

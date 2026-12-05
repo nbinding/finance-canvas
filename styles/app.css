@@ -31,7 +31,7 @@
     --nb-panel: #221d0f; --nb-field: #1c180c; --nb-accent: #f7cf3d; --nb-accent-hover: #ffdc5c; --nb-accent-ink: #1e1904;
     --nb-ring: #f7cf3d; --nb-error: #ffb3a7; --nb-scrim: rgb(0 0 0 / .62);
     --nb-em: #e6c75a; --nb-input-bg: #1c180c; --nb-input-line: #8c7d47; --nb-paper: #f7f0d8; --nb-paper-ink: #2e2508;
-    --fc-strong: #f7cf3d;
+    --fc-strong: #f7cf3d; --fc-accent-edge: none;
     color-scheme: dark;
   }
 }
@@ -40,13 +40,16 @@
   --nb-panel: #221d0f; --nb-field: #1c180c; --nb-accent: #f7cf3d; --nb-accent-hover: #ffdc5c; --nb-accent-ink: #1e1904;
   --nb-ring: #f7cf3d; --nb-error: #ffb3a7; --nb-scrim: rgb(0 0 0 / .62);
   --nb-em: #e6c75a; --nb-input-bg: #1c180c; --nb-input-line: #8c7d47; --nb-paper: #f7f0d8; --nb-paper-ink: #2e2508;
-  --fc-strong: #f7cf3d;
+  --fc-strong: #f7cf3d; --fc-accent-edge: none;
   color-scheme: dark;
 }
 /* Shapes that must read on their own: amber fill, or a dark edge around the yellow. */
-[data-fc-look="yellow"] .fc-runway__fill { background: var(--fc-strong); }
-[data-fc-look="yellow"] .fc-brand svg { color: var(--fc-strong); }
-[data-fc-look="yellow"] :is(.nb-status--done, .fc-mini--solid, .nb-segmented > [aria-checked="true"], .fc-seg-radio input:checked + span) { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
+/* The default look is yellow; src/theme.js regenerates these tokens for whichever colour the person picks.
+   --fc-accent-edge is a dark edge for accent fills that are too pale to stand out on the background alone. */
+:root[data-fc-look="yellow"] { --fc-accent-edge: inset 0 0 0 1.5px var(--nb-ink); }
+[data-fc-look] .fc-runway__fill { background: var(--fc-strong, var(--nb-accent)); }
+[data-fc-look] .fc-brand svg { color: var(--fc-strong, var(--nb-accent)); }
+[data-fc-look] :is(.nb-status--done, .fc-mini--solid, .nb-segmented > [aria-checked="true"], .fc-seg-radio input:checked + span, .nb-button:not(.nb-button--secondary)) { box-shadow: var(--fc-accent-edge, none); }
 
 html, body { height: 100%; }
 body { overflow: hidden; background: var(--fc-canvas); }
@@ -251,6 +254,21 @@ body[data-cls="mobile"] .nb-toast { bottom: 150px; }
 .fc-hold { position: relative; overflow: hidden; background: var(--nb-error); color: var(--nb-surface); }
 .fc-hold:active::after { content: ''; position: absolute; inset: 0; background: rgb(255 255 255 / .25); transform-origin: left; animation: fcHold 1.2s linear forwards; }
 @keyframes fcHold { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* Frames pushed out of the way during a resize glide rather than jump. */
+.fc-frame.is-pushed { transition: top .12s var(--nb-ease, ease); }
+
+/* Appearance swatches */
+.fc-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.fc-swatch { position: relative; display: flex; align-items: center; gap: 10px; min-height: var(--nb-tap); padding: 8px 10px; border-radius: var(--nb-radius-md); background: var(--nb-panel); font-size: var(--nb-text-sm); cursor: pointer; }
+.fc-swatch input { position: absolute; opacity: 0; }
+.fc-swatch:has(input:checked) { box-shadow: inset 0 0 0 2px var(--nb-ink); font-weight: 600; }
+.fc-swatch:has(input:focus-visible) { outline: 3px solid var(--nb-ring); outline-offset: 2px; }
+.fc-swatch__dot { width: 22px; height: 22px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgb(0 0 0 / .25); }
+.fc-swatch__dot--custom { background-image: conic-gradient(#f5c518, #e8735c, #7c5cc4, #3a72c9, #1f8a83, #f5c518) !important; }
+.fc-swatch:has(input:checked) .fc-swatch__dot--custom { background-image: none !important; }
+.fc-custom[hidden] { display: none; }
+.fc-color { width: 100%; height: 52px; padding: 4px; border: 0; border-radius: var(--nb-radius-md); background: var(--nb-input-bg); box-shadow: inset 0 0 0 1.5px var(--nb-input-line); cursor: pointer; }
 
 /* ---------- modes ---------- */
 body[data-mode="review"] .edit-only { display: none !important; }
