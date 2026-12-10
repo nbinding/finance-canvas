@@ -18,7 +18,7 @@ export const TIERS = [
 export const tierById = id => TIERS.find(t => t.id === id);
 
 export const ACCOUNT_TYPES = { current: 'Current account', savings: 'Savings', cash: 'Cash or wallet', credit: 'Credit card', loan: 'Loan or overdraft' };
-export const SOURCES = { manual: 'Typed in', import: 'Imported', assistant: 'From your assistant', bank: 'From your bank', sample: 'Example' };
+export const SOURCES = { manual: 'Typed in', import: 'From a statement', assistant: 'From your assistant', bank: 'From your bank', sample: 'Example' };
 export const FRAME_KINDS = ['runway', 'tier', 'board', 'events', 'list', 'note', 'sticky'];
 
 /** Quick-add presets: tap one to fill the form. */
@@ -227,13 +227,13 @@ const sameItem = (a, b) => (a.ref && b.ref && a.ref === b.ref) ||
  * Merge an assistant's suggestions into a plan. New things arrive as "proposed" and never overwrite confirmed numbers.
  * Returns { plan, added, updated, skipped }.
  */
-export function mergeProposal(plan, raw) {
+export function mergeProposal(plan, raw, { source = 'assistant' } = {}) {
   const next = structuredClone(plan);
   const res = { added: 0, updated: 0, skipped: 0 };
-  const defaults = { status: 'proposed', source: 'assistant' };
+  const defaults = { status: 'proposed', source };
   const take = (list, incoming, clean, same) => {
     for (const r of (incoming || []).slice(0, 1000)) {
-      const c = clean({ ...r, id: undefined, status: 'proposed', source: 'assistant' }, defaults);
+      const c = clean({ ...r, id: undefined, status: 'proposed', source }, defaults);
       const existing = list.find(x => same(x, c));
       if (!existing) { list.push(c); res.added++; }
       else if (existing.status === 'proposed') { Object.assign(existing, { ...c, id: existing.id }); res.updated++; }

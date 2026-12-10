@@ -18,6 +18,7 @@ import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
 import { frame as renderFrame, frameTitle, ICONS, per, card, boardCycle } from './render.js';
 import { createStage } from './stage.js';
 import { ASSISTANT_PROMPT } from './assistant.js';
+import { readStatement, findRegular } from './statement.js';
 
 const KEY = 'finance-canvas:plan';
 // Shortcut hints match the keyboard: ⌘ on Apple devices, Ctrl elsewhere.
@@ -405,6 +406,7 @@ function fileMenu(anchor) {
   openMenu(anchor, [
     { label: 'Save a copy…', hint: 'Download your plan as a file', kbd: KBD('S'), run: exportPlan },
     { label: 'Open a plan file…', kbd: KBD('O'), run: () => $('#fileinput').click() },
+    { label: 'Import a bank statement…', hint: 'CSV or OFX', run: pickStatement },
     { label: 'Bring in from your AI assistant…', run: assistantDialog },
     '-',
     { heading: 'Explore an example' },
@@ -455,6 +457,7 @@ function addMenu(anchor) {
     { label: 'An account…', run: () => accountDialog(null) },
     { label: 'Something coming up…', hint: 'A one-off on a date, like a settlement', run: () => eventDialog(null) },
     '-',
+    { label: 'Import a bank statement…', hint: 'CSV or OFX from your bank’s website', run: pickStatement },
     { label: 'Suggestions from your AI assistant…', run: assistantDialog },
   ]);
   openMenu(anchor, [
@@ -1095,6 +1098,45 @@ function paymentsDialog() {
   dialogEl.classList.add('fc-dialog--full');
   const box = $('#paybox');
   const order = TIERS.map(t => t.id);
+  // Every field is editable in place. Edits save when you leave the field (or press Enter), without redrawing,
+  // so Tab moves on naturally; only the per-month figure (or amount) in the same row is updated to match.
+  const num = v => Number(String(v).replace(/[£,\s]/g, ''));
+  const perMonthOf = i => (i.frequency === 'once' ? '' : (Math.round(monthly(i) * 100) / 100).toFixed(2).replace(/\.00$/, ''));
+  const payRow = (i, dups) => `<div class="fc-pay__row" role="row" data-row="${esc(i.id)}" data-status="${esc(i.status)}">
+      <span role="cell"><input type="checkbox" data-pick="${esc(i.id)}" ${view.picked.has(i.id) ? 'checked' : ''} aria-label="Select ${esc(i.name)}"></span>
+      <span role="cell" class="fc-pay__name">
+        <input class="fc-cell" data-f="name" value="${esc(i.name)}" aria-label="Name" autocomplete="off">
+        <small>${[i.status === 'proposed' ? 'Suggestion' : i.status === 'cancelled' ? 'Cancelled' : '', i.source !== 'manual' ? SOURCES[i.source] : '', i.parts?.length ? `${i.parts.length} parts` : ''].filter(Boolean).map(esc).join(' · ')}
+          ${dups.has(i.id) ? '<span class="fc-pay__dup">Possible duplicate</span>' : ''}<button type="button" class="fc-pay__more" data-open="${esc(i.id)}">More…</button></small></span>
+      <span role="cell"><select class="fc-cell" data-f="tier" aria-label="Row for ${esc(i.name)}">${TIERS.map(t => `<option value="${t.id}" ${t.id === i.tier ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></span>
+      <span role="cell" class="fc-cell-money"><span aria-hidden="true">£</span><input class="fc-cell fc-cell--num" data-f="amount" inputmode="decimal" value="${i.amount}" aria-label="Amount for ${esc(i.name)}"></span>
+      <span role="cell"><select class="fc-cell" data-f="frequency" aria-label="How often">${Object.entries(FREQUENCIES).map(([k, f]) => `<option value="${k}" ${k === i.frequency ? 'selected' : ''}>${k === 'once' ? 'Once' : f.label[0].toUpperCase() + f.label.slice(1)}</option>`).join('')}</select></span>
+      <span role="cell" class="fc-cell-money"><span aria-hidden="true">£</span><input class="fc-cell fc-cell--num" data-f="perMonth" inputmode="decimal" value="${perMonthOf(i)}" ${i.frequency === 'once' ? 'disabled placeholder="—"' : ''} aria-label="Per month for ${esc(i.name)}"></span>
+      <span role="cell"><input class="fc-cell" type="date" data-f="nextDate" value="${esc(i.nextDate || '')}" aria-label="Next payment for ${esc(i.name)}"></span>
+      <span role="cell"><button type="button" class="nb-icon-button fc-pay__del" data-del="${esc(i.id)}" aria-label="Delete ${esc(i.name)}" title="Delete">${ICONS.x}</button></span>
+    </div>`;
+  const saveCell = el => {
+    const row = el.closest('[data-row]'), id = row.dataset.row, f = el.dataset.f, it = itemById(id);
+    if (!it) return;
+    const patch = {};
+    if (f === 'name') { const v = el.value.trim(); if (!v || v === it.name) { el.value = it.name; return; } patch.name = v.slice(0, 120); }
+    if (f === 'tier' || f === 'frequency') { if (el.value === it[f]) return; patch[f] = el.value; }
+    if (f === 'amount') { const v = num(el.value); if (!Number.isFinite(v) || v < 0) { el.value = it.amount; return; } if (v === it.amount) return; patch.amount = Math.round(v * 100) / 100; }
+    if (f === 'perMonth') { const v = num(el.value), k = FREQUENCIES[it.frequency].perMonth; if (!Number.isFinite(v) || v < 0 || !k) { el.value = perMonthOf(it); return; } patch.amount = Math.round(v / k * 100) / 100; }
+    if (f === 'nextDate') { const v = el.value || undefined; if (v === it.nextDate) return; patch.nextDate = v; }
+    commit(p => { Object.assign(p.items.find(x => x.id === id), patch); });
+    const now = itemById(id);
+    const set = (k, v) => { const inp = row.querySelector(`[data-f="${k}"]`); if (inp && inp !== el) inp.value = v; };
+    set('amount', now.amount); set('perMonth', perMonthOf(now));
+    const pm = row.querySelector('[data-f="perMonth"]'); pm.disabled = now.frequency === 'once';
+    updateFoot();
+  };
+  const updateFoot = () => {
+    const all = state.plan.items;
+    const sumIn = all.filter(i => i.tier === 'income' && counts(i)).reduce((s, i) => s + monthly(i), 0), sumOut = all.filter(i => i.tier !== 'income' && counts(i)).reduce((s, i) => s + monthly(i), 0);
+    const foot = box.querySelector('.fc-pay__foot');
+    if (foot) { foot.querySelector('[data-sum="in"]').textContent = money(Math.round(sumIn)); foot.querySelector('[data-sum="out"]').textContent = money(Math.round(sumOut)); }
+  };
   const draw = () => {
     const all = state.plan.items, dups = duplicates(all.filter(i => i.status !== 'cancelled'));
     let rows = all.filter(i =>
@@ -1102,13 +1144,14 @@ function paymentsDialog() {
       (view.filter === 'all' || (view.filter === 'in' && i.tier === 'income') || (view.filter === 'out' && i.tier !== 'income') ||
        (view.filter === 'suggested' && i.status === 'proposed') || (view.filter === 'nodate' && !i.nextDate && i.frequency !== 'weekly') || (view.filter === 'dups' && dups.has(i.id))));
     const by = { row: (a, b) => order.indexOf(a.tier) - order.indexOf(b.tier) || monthly(b) - monthly(a), name: (a, b) => a.name.localeCompare(b.name), month: (a, b) => monthly(b) - monthly(a), next: (a, b) => (a.nextDate || '9999').localeCompare(b.nextDate || '9999') };
-    rows = rows.sort(by[view.sort]);
+    rows = rows.sort((a, b) => (b.id === view.fresh) - (a.id === view.fresh) || by[view.sort](a, b));
     const sumIn = all.filter(i => i.tier === 'income' && counts(i)).reduce((s, i) => s + monthly(i), 0), sumOut = all.filter(i => i.tier !== 'income' && counts(i)).reduce((s, i) => s + monthly(i), 0);
     const count = k => k === 'all' ? all.length : k === 'in' ? all.filter(i => i.tier === 'income').length : k === 'out' ? all.filter(i => i.tier !== 'income').length : k === 'suggested' ? all.filter(i => i.status === 'proposed').length : k === 'nodate' ? all.filter(i => !i.nextDate && i.frequency !== 'weekly').length : dups.size;
     const filters = [['all', 'All'], ['in', 'Money in'], ['out', 'Going out'], ['suggested', 'Suggestions'], ['nodate', 'No date'], ['dups', 'Possible duplicates']].filter(([k]) => k === 'all' || count(k));
     const picked = [...view.picked].filter(id => all.some(i => i.id === id));
     box.innerHTML = `
       <div class="fc-pay__tools">
+        <button type="button" class="nb-button fc-pay__add edit-only" data-do="new">${ICONS.plus}Add a payment</button>
         <input class="nb-input" id="payq" placeholder="Find a payment" value="${esc(view.q)}" autocomplete="off" aria-label="Find a payment">
         <div class="nb-segmented fc-pay__filters" role="radiogroup" aria-label="Show">${filters.map(([k, l]) => `<button type="button" role="radio" aria-checked="${view.filter === k}" data-filter="${k}">${esc(l)} <small>${count(k)}</small></button>`).join('')}</div>
       </div>
@@ -1119,28 +1162,26 @@ function paymentsDialog() {
       <div class="fc-pay__table" role="table" aria-label="All payments">
         <div class="fc-pay__row fc-pay__row--head" role="row">
           <span role="columnheader"><input type="checkbox" data-all aria-label="Select all shown" ${rows.length && rows.every(r => view.picked.has(r.id)) ? 'checked' : ''}></span>
-          ${[['name', 'Payment'], ['row', 'Row'], [null, 'Amount'], ['month', 'Per month'], ['next', 'Next']].map(([k, l]) => `<span role="columnheader">${k ? `<button type="button" class="fc-pay__sort" data-sort="${k}" aria-pressed="${view.sort === k}">${l}</button>` : l}</span>`).join('')}
+          ${[['name', 'Payment'], ['row', 'Row'], [null, 'Amount'], [null, 'How often'], ['month', 'Per month'], ['next', 'Next payment'], [null, '']].map(([k, l]) => `<span role="columnheader">${k ? `<button type="button" class="fc-pay__sort" data-sort="${k}" aria-pressed="${view.sort === k}">${l}</button>` : l}</span>`).join('')}
         </div>
-        ${rows.map(i => `<div class="fc-pay__row" role="row" data-status="${esc(i.status)}">
-          <span role="cell"><input type="checkbox" data-pick="${esc(i.id)}" ${view.picked.has(i.id) ? 'checked' : ''} aria-label="Select ${esc(i.name)}"></span>
-          <span role="cell" class="fc-pay__name"><button type="button" class="fc-pay__open" data-open="${esc(i.id)}">${esc(i.name)}</button>
-            <small>${[i.status === 'proposed' ? 'Suggestion' : i.status === 'cancelled' ? 'Cancelled' : '', i.source !== 'manual' ? SOURCES[i.source] : '', i.parts?.length ? `${i.parts.length} parts` : ''].filter(Boolean).map(esc).join(' · ')}${dups.has(i.id) ? '<span class="fc-pay__dup">Possible duplicate</span>' : ''}</small></span>
-          <span role="cell"><select class="nb-select fc-pay__tier" data-tier="${esc(i.id)}" aria-label="Row for ${esc(i.name)}">${TIERS.map(t => `<option value="${t.id}" ${t.id === i.tier ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></span>
-          <span role="cell" class="fc-pay__num">${esc(money(i.amount))}<small>${esc(i.frequency === 'once' ? 'once' : per(i.frequency))}</small></span>
-          <span role="cell" class="fc-pay__num">${i.frequency === 'once' ? '—' : esc(money(Math.round(monthly(i))))}</span>
-          <span role="cell" class="fc-pay__next">${i.nextDate ? esc(fmtLong(i.nextDate)) : '<span class="fc-pay__nodate">No date</span>'}</span>
-        </div>`).join('') || '<p class="fc-empty">Nothing matches.</p>'}
+        ${rows.map(i => payRow(i, dups)).join('') || '<p class="fc-empty">Nothing matches.</p>'}
       </div>
-      <div class="fc-pay__foot"><span>Money in <strong>${esc(money(Math.round(sumIn)))}</strong> a month</span><span>Going out <strong>${esc(money(Math.round(sumOut)))}</strong> a month</span><span class="nb-small">Confirmed payments only</span>
-        <button type="button" class="nb-button nb-button--secondary edit-only" data-do="new">Add a payment</button></div>`;
+      <div class="fc-pay__foot"><span>Money in <strong data-sum="in">${esc(money(Math.round(sumIn)))}</strong> a month</span><span>Going out <strong data-sum="out">${esc(money(Math.round(sumOut)))}</strong> a month</span><span class="nb-small">Confirmed payments only</span>
+        <button type="button" class="nb-text-button edit-only" data-do="statement">Import a bank statement</button></div>`;
   };
   const mutate = (fn, msg) => { commit(fn, msg); draw(); };
+  box.addEventListener('keydown', e => {
+    const el = e.target;
+    if (!el.dataset?.f || el.tagName === 'SELECT') return;
+    if (e.key === 'Enter') { e.preventDefault(); el.blur(); const next = el.closest('[data-row]')?.nextElementSibling?.querySelector(`[data-f="${el.dataset.f}"]`); next?.focus(); next?.select?.(); }
+    if (e.key === 'Escape') { const it = itemById(el.closest('[data-row]').dataset.row); if (it && el.dataset.f in it) { el.value = it[el.dataset.f] ?? ''; } e.stopPropagation(); el.blur(); }
+  });
   box.addEventListener('input', e => { if (e.target.id === 'payq') { view.q = e.target.value.trim().toLowerCase(); const pos = e.target.selectionStart; draw(); const q = $('#payq'); q.focus(); q.setSelectionRange(pos, pos); } });
   box.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.pick) { t.checked ? view.picked.add(t.dataset.pick) : view.picked.delete(t.dataset.pick); return draw(); }
     if (t.matches('[data-all]')) { box.querySelectorAll('[data-pick]').forEach(c => { t.checked ? view.picked.add(c.dataset.pick) : view.picked.delete(c.dataset.pick); }); return draw(); }
-    if (t.dataset.tier) { const it = itemById(t.dataset.tier); return mutate(p => { p.items.find(i => i.id === it.id).tier = t.value; }, `Moved ${it.name} to ${tierById(t.value).label}`); }
+    if (t.dataset.f) return saveCell(t);
     if (t.dataset.bulk === 'tier' && t.value) { const ids = [...view.picked]; return mutate(p => { for (const i of p.items) if (ids.includes(i.id)) i.tier = t.value; }, `Moved ${ids.length} to ${tierById(t.value).label}`); }
   });
   box.addEventListener('click', e => {
@@ -1149,7 +1190,17 @@ function paymentsDialog() {
     if (t.dataset.filter) { view.filter = t.dataset.filter; return draw(); }
     if (t.dataset.sort) { view.sort = t.dataset.sort; return draw(); }
     if (t.dataset.open) return itemDialog(itemById(t.dataset.open));
-    if (t.dataset.do === 'new') return itemDialog(null, { tier: 'must' });
+    if (t.dataset.do === 'statement') return pickStatement();
+    if (t.dataset.do === 'new') {
+      // A new line at the top, ready to type into.
+      const it = cleanItem({ name: 'New payment', amount: 0, frequency: 'monthly', tier: 'must' });
+      view.q = ''; view.filter = 'all'; view.fresh = it.id;
+      commit(p => { p.items.unshift(it); });
+      draw();
+      const name = box.querySelector(`[data-row="${CSS.escape(it.id)}"] [data-f="name"]`); name?.focus(); name?.select();
+      return;
+    }
+    if (t.dataset.del) { const it = itemById(t.dataset.del); view.picked.delete(it.id); return mutate(p => { p.items = p.items.filter(i => i.id !== it.id); delete p.overrides?.[it.id]; p.frames.forEach(f => { if (f.members) f.members = f.members.filter(m => m !== it.id); }); }, `Deleted ${it.name}. ${UNDO}`); }
     const ids = [...view.picked];
     if (t.dataset.bulk === 'clear') { view.picked.clear(); return draw(); }
     if (t.dataset.bulk === 'confirm') return mutate(p => { for (const i of p.items) if (ids.includes(i.id)) i.status = 'confirmed'; }, `Confirmed ${ids.length}`);
@@ -1408,6 +1459,7 @@ function welcomeDialog() {
       <ul class="nb-choices fc-welcome">
         <li><button class="nb-choice fc-choice-btn" data-do="blank"><span class="nb-choice__text"><strong>Set up my weeks</strong><small>Three quick questions, then you’ll see the next 13 weeks.</small></span></button></li>
         <li><button class="nb-choice fc-choice-btn" data-do="assistant"><span class="nb-choice__text"><strong>Bring it in from your AI assistant</strong><small>If you use Claude with a finance connector like Era.</small></span></button></li>
+        <li><button class="nb-choice fc-choice-btn" data-do="statement"><span class="nb-choice__text"><strong>Import a bank statement</strong><small>A CSV or OFX download from your bank. It stays on this device.</small></span></button></li>
         <li><button class="nb-choice fc-choice-btn" data-do="open"><span class="nb-choice__text"><strong>Open a plan file</strong><small>One you saved before.</small></span></button></li>
       </ul>
       <h3 class="fc-subhead">Or explore an example</h3>
@@ -1422,6 +1474,7 @@ function welcomeDialog() {
     if (act === 'blank') setTimeout(quickSetupDialog, 200);
     if (act === 'assistant') { startBlank(); setTimeout(assistantDialog, 300); }
     if (act === 'open') $('#fileinput').click();
+    if (act === 'statement') { startBlank(); setTimeout(pickStatement, 300); }
     if (sample != null) loadSample(SAMPLES[+sample]);
   });
 }
@@ -1444,8 +1497,57 @@ async function exportPlan() {
 }
 async function readFile(file) {
   if (!file) return;
-  if (file.size > 5e6) { toast('That file is too big to be a plan.'); return; }
-  try { incoming(parseLoose(await file.text()), 'file'); } catch (e) { toast(e.message, 4000); }
+  if (file.size > 5e6) { toast('That file is too big.'); return; }
+  const text = await file.text();
+  // Bank statements (CSV, OFX, QFX) go to the statement import; anything else is a plan or suggestions.
+  if (/\.(csv|ofx|qfx|txt)$/i.test(file.name) || /<OFX>|<STMTTRN>/i.test(text) || !/^\s*[{\[]|```/.test(text)) return statementDialog(text, file.name);
+  try { incoming(parseLoose(text), 'file'); } catch (e) { toast(e.message, 4000); }
+}
+$('#statementinput').addEventListener('change', e => { readFile(e.target.files[0]); e.target.value = ''; });
+const pickStatement = () => $('#statementinput').click();
+
+/**
+ * Import a bank statement: read it here in the browser, find the regular payments and income, and offer them as
+ * suggestions to tick (and the latest balance, if the statement has one). Nothing is uploaded anywhere.
+ */
+function statementDialog(text, name) {
+  let parsed;
+  try { parsed = readStatement(text, name); } catch (e) { toast(e.message, 5000); return; }
+  const found = findRegular(parsed.transactions);
+  const dates = parsed.transactions.map(t => t.date).sort();
+  const known = new Set(state.plan.items.map(i => i.ref).filter(Boolean));
+  const already = f => known.has(f.ref) || state.plan.items.some(i => i.name.toLowerCase() === f.name.toLowerCase() && Math.abs(i.amount - f.amount) < 0.01);
+  const accounts = state.plan.accounts.filter(a => !['credit', 'loan'].includes(a.type));
+  const close = dialog('Import a bank statement', `<form class="nb-stack" id="stform">
+      <p class="nb-small">${parsed.transactions.length} transactions from ${esc(fmtLong(dates[0]))} to ${esc(fmtLong(dates.at(-1)))}. We found ${found.length} regular ${found.length === 1 ? 'payment' : 'payments'}. Untick anything you don’t want. They’ll arrive as suggestions for you to check.</p>
+      ${found.length ? `<ul class="nb-choices fc-review">${found.map((f, i) => `<li><label class="nb-choice"><input type="checkbox" name="f" value="${i}" ${already(f) ? '' : 'checked'}>
+        <span class="nb-choice__text"><strong>${esc(f.name)} · ${esc(money(f.amount))} ${esc(per(f.frequency))}</strong><small>${esc(tierById(f.tier).label)} · ${esc(f.reason)}${already(f) ? ' · Already in your plan' : ''}</small></span></label></li>`).join('')}</ul>`
+        : '<p class="fc-empty">No regular payments found. Statements covering at least 2 to 3 months work best.</p>'}
+      ${parsed.balance ? `<fieldset class="fc-fieldset"><legend class="nb-field__label">Balance on ${esc(fmtLong(parsed.balance.date))}: ${esc(money(parsed.balance.amount))}</legend>
+        <select class="nb-select" name="bal">
+          <option value="">Don’t use it</option>
+          ${accounts.map(a => `<option value="${esc(a.id)}">Update “${esc(a.name)}”</option>`).join('')}
+          <option value="new" ${accounts.length ? '' : 'selected'}>Add as a new account</option>
+        </select></fieldset>` : ''}
+      <div class="nb-privacy">${ICONS.lock}<p>The statement is read in this browser and isn’t uploaded anywhere. Only the payments you tick are kept, not the transactions.</p></div>
+      <div class="nb-dialog__actions"><button class="nb-button">Add to my plan</button></div>
+    </form>`, { wide: true });
+  $('#stform').addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const items = fd.getAll('f').map(i => found[+i]);
+    const bal = fd.get('bal');
+    close();
+    const res = mergeProposal(state.plan, { items }, { source: 'import' });
+    commit(p => {
+      Object.assign(p, res.plan);
+      if (bal && parsed.balance) {
+        if (bal === 'new') p.accounts.push(cleanAccount({ name: 'Current account', type: 'current', balance: parsed.balance.amount, asOf: parsed.balance.date, source: 'import' }));
+        else { const a = p.accounts.find(x => x.id === bal); if (a) Object.assign(a, { balance: parsed.balance.amount, asOf: parsed.balance.date, status: 'confirmed' }); }
+      }
+    }, `Added ${res.added} ${res.added === 1 ? 'suggestion' : 'suggestions'}${res.updated ? `, updated ${res.updated}` : ''}${bal && parsed.balance ? ' and the balance' : ''}`);
+    if (res.added || res.updated) setTimeout(reviewDialog, 400);
+  });
 }
 $('#fileinput').addEventListener('change', e => { readFile(e.target.files[0]); e.target.value = ''; });
 window.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('is-file-over'); } });

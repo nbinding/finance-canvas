@@ -372,7 +372,7 @@ button.fc-chip:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
 .fc-picker [hidden] { display: none; }
 
 /* All payments */
-.nb-dialog.fc-dialog--full { width: min(1080px, calc(100vw - 24px)); }
+.nb-dialog.fc-dialog--full.fc-dialog--full { width: min(1240px, calc(100vw - 24px)); }
 .fc-pay__tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
 .fc-pay__tools .nb-input { flex: 1 1 220px; min-height: 44px; }
 .fc-pay__filters { flex: 1 1 100%; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
@@ -385,8 +385,23 @@ body[data-cls="mobile"] [data-act="payments"] { display: none; }
 .fc-pay__move { display: inline-flex; align-items: center; gap: 8px; }
 .fc-pay__move .nb-select, .fc-pay__tier { min-height: 36px; padding: 4px 10px; font-size: var(--nb-text-sm); }
 .fc-mini--danger { box-shadow: inset 0 0 0 1.5px var(--nb-error); color: var(--nb-error); }
-.fc-pay__table { max-height: 58dvh; overflow-y: auto; border-top: 1px solid var(--nb-line); }
-.fc-pay__row { display: grid; grid-template-columns: 32px minmax(0, 2.2fr) minmax(140px, 1.2fr) minmax(90px, .9fr) minmax(80px, .7fr) minmax(90px, .8fr); gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--nb-line); font-size: var(--nb-text-sm); }
+.fc-pay__table { max-height: 58dvh; overflow: auto; border-top: 1px solid var(--nb-line); }
+.fc-pay__row { display: grid; grid-template-columns: 28px minmax(160px, 2fr) minmax(130px, 1.1fr) minmax(96px, .8fr) minmax(120px, 1fr) minmax(96px, .8fr) minmax(136px, 1fr) 40px; gap: 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--nb-line); font-size: var(--nb-text-sm); }
+/* Editable cells: look like text until hovered or focused, so the sheet stays calm but everything can be changed. */
+.fc-cell { width: 100%; min-height: 36px; padding: 4px 8px; border: 0; border-radius: var(--nb-radius-sm); background: none; box-shadow: inset 0 0 0 1px transparent; color: var(--nb-ink); font: inherit; }
+.fc-cell:hover { box-shadow: inset 0 0 0 1px var(--nb-line); }
+.fc-cell:focus { outline: none; background: var(--nb-input-bg); box-shadow: inset 0 0 0 2px var(--nb-ring); }
+.fc-cell:disabled { opacity: .5; }
+select.fc-cell { cursor: pointer; }
+.fc-cell--num { text-align: end; font-variant-numeric: tabular-nums; }
+.fc-pay__name .fc-cell { font-weight: 600; }
+.fc-cell-money { display: flex; align-items: center; gap: 2px; color: var(--nb-muted); }
+.fc-pay__more { padding: 0; border: 0; background: none; color: var(--nb-muted); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.fc-pay__add { min-height: 44px; padding: 6px 16px; font-size: var(--nb-text-sm); }
+.fc-pay__add svg { width: 18px; height: 18px; }
+.fc-pay__del { width: 36px; height: 36px; color: var(--nb-muted); }
+.fc-pay__del:hover { color: var(--nb-error); }
+.fc-pay__name small { padding-left: 8px; }
 .fc-pay__row--head { position: sticky; top: 0; z-index: 1; background: var(--nb-surface); font-size: var(--nb-text-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--nb-muted); }
 .fc-pay__row[data-status="proposed"] .fc-pay__open { text-decoration: underline dotted; }
 .fc-pay__row[data-status="cancelled"] { color: var(--nb-muted); }
@@ -404,11 +419,14 @@ body[data-cls="mobile"] [data-act="payments"] { display: none; }
 .fc-pay__nodate { color: var(--nb-muted); text-decoration: underline dotted; }
 .fc-pay__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding-top: 12px; font-size: var(--nb-text-sm); }
 .fc-pay__foot .nb-button { margin-left: auto; min-height: 44px; }
-@media (max-width: 720px) {
-  .fc-pay__row { grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-areas: "pick name num" "pick tier month"; }
+@media (max-width: 760px) {
+  .fc-pay__row { grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) 40px; grid-template-areas: "pick name name del" "pick tier freq del" "pick amt month del" "pick next next del"; row-gap: 4px; }
   .fc-pay__row--head { display: none; }
   .fc-pay__row > :nth-child(1) { grid-area: pick; } .fc-pay__row > :nth-child(2) { grid-area: name; } .fc-pay__row > :nth-child(3) { grid-area: tier; }
-  .fc-pay__row > :nth-child(4) { grid-area: num; } .fc-pay__row > :nth-child(5) { grid-area: month; } .fc-pay__row > :nth-child(6) { display: none; }
+  .fc-pay__row > :nth-child(4) { grid-area: amt; } .fc-pay__row > :nth-child(5) { grid-area: freq; } .fc-pay__row > :nth-child(6) { grid-area: month; }
+  .fc-pay__row > :nth-child(7) { grid-area: next; } .fc-pay__row > :nth-child(8) { grid-area: del; }
+  .fc-pay__row > :nth-child(6)::before { content: 'a month'; order: 2; margin-left: 4px; font-size: var(--nb-text-xs); }
+}
 }
 
 /* Check the numbers */

@@ -55,7 +55,12 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
     - bills with no date (spread evenly, shown with a dotted underline)
     - one-offs with no date (not counted)
     - no everyday spending planned
-- **All payments** (toolbar, or *View → All payments…*): every regular payment and income in one list, to tidy up.
+- **Import a bank statement** (*Add* or *File → Import a bank statement…*, or drop the file on the page): a CSV or OFX/QFX download from your bank's website.
+  - It's read in the browser, nothing is uploaded, and only the payments you tick are kept.
+  - It finds regular payments and income, guesses each one's row and next date, and turns supermarket and fuel spending into weekly budgets.
+  - It offers the statement's closing balance for your account. Everything arrives as suggestions to confirm.
+  - Try it with `samples/example-statement.csv`.
+- **All payments** (toolbar, or *View → All payments…*): every regular payment and income in one sheet, and **everything is editable in place**: name, row, amount, how often, per month (which works the amount back out), and next payment. Add a line, delete a line, or tick several to change together.
   - Search, and filter by money in, going out, suggestions, no date and possible duplicates.
   - Change a payment's row inline, and see the per-month figure for each.
   - Tick several to move, confirm, mark cancelled or delete together.
@@ -92,6 +97,7 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
 | `src/render.js` | HTML for frames and cards (every value escaped) |
 | `src/app.js` | State, saving, menus, dialogs, import and export |
 | `src/assistant.js` | The message people send to their AI assistant |
+| `src/statement.js` | Reads bank statements (CSV, OFX) and finds regular payments |
 | `src/theme.js` | Builds light and dark palettes from one accent colour, with contrast checks |
 | `ds/` | A copy of the [nbinding design system](https://nbinding.github.io/nbinding-design-system/) (Stead look) |
 | `samples/` | Example plans: Sam (separating), Alex (bereaved), Jo (new single parent) |
