@@ -585,6 +585,17 @@ body[data-arrange="columns"] .fc-frame__edge--b { display: none; }
 body[data-arrange="columns"] [data-act="tidy"] { opacity: .4; }
 .fc-tool[aria-pressed="true"] { background: var(--nb-accent); color: var(--nb-accent-ink); box-shadow: var(--fc-accent-edge, none); }
 
+/* ---------- Focus mode: just the main table, as a normal scrolling page ---------- */
+body[data-focus="true"] .fc-stage { overflow: auto; touch-action: auto; padding: calc(var(--fc-toolbar-h) + 20px) 24px 150px; background-image: none !important; }
+body[data-focus="true"] .fc-world { position: static; transform: none !important; display: block; width: auto !important; height: auto !important; max-width: 3600px; margin: 0 auto; }
+body[data-focus="true"] .fc-frame { position: static; width: auto !important; height: auto !important; min-height: 0 !important; }
+body[data-focus="true"] :is(.fc-zoom, .fc-grip, .fc-frame__resize, .fc-frame__edge) { display: none !important; }
+body[data-focus="true"] .fc-frame__head { cursor: default; padding-left: 16px; }
+/* The table is the page: let vertical scrolling pass through it to the page (the canvas kept it inside frames). */
+body[data-focus="true"] .fc-frame__body { overflow: visible; overscroll-behavior: auto; }
+body[data-focus="true"] .fc-board__scroll { overscroll-behavior: auto; }
+body[data-focus="true"][data-cls="mobile"] .fc-stage { padding: calc(var(--fc-toolbar-h) + 4px) 12px 132px; }
+
 /* ---------- tablet and mobile: frames flow in reading order; the page scrolls natively ---------- */
 body:is([data-cls="tablet"], [data-cls="mobile"]) .fc-stage { overflow: auto; touch-action: auto; padding: calc(var(--fc-toolbar-h) + 16px) 16px 120px; background-image: none !important; }
 body:is([data-cls="tablet"], [data-cls="mobile"]) .fc-world { position: static; transform: none !important; display: grid; gap: 16px; width: auto !important; height: auto !important; }

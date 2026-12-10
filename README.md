@@ -15,6 +15,8 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
 
 ## What's in it
 
+**Focus mode (current):** the app shows just the main table, opening on Months, as a normal scrolling page. Everything else below (lists, notes, stickies, canvas tools) is still in the code and kept in saved plans, but hidden. Set `FOCUS = false` in `src/app.js` to bring the canvas back.
+
 - **A spatial canvas of semi-structured lists.** Frames are placed freely around the Weeks; each frame lays its cards out down the frame or across it. Tier lists start hidden (View → Show on the canvas). The frame types are:
   - tier lists: Must pay, Important, Nice to have, Could cancel, Budgets & buffers, Money in
   - horizon boards: Now, Year, 5 years, Lifetime

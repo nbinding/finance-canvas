@@ -3,7 +3,17 @@
 import { overlay, toast, copy, onHold, esc, money, amountWords } from '../ds/js/nb.js';
 import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed, checks, balanceToday, secondIncludes, goneEarlier } from './engine.js';
 import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
-import { deviceClass, isSpatial, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy, resolveAll } from './layout.js';
+import { deviceClass, isSpatial as isSpatialLayout, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy, resolveAll } from './layout.js';
+
+/**
+ * Focus mode: the app is just the main table (the board, opening on Months), as a normal scrolling page.
+ * Everything else in the plan (lists, notes, stickies, other frames) is kept but not shown, and the canvas tools
+ * (pan, zoom, Tidy up, Columns, moving frames) are off. Set to false to bring the canvas back exactly as it was.
+ */
+const FOCUS = true;
+const isSpatial = cls => !FOCUS && isSpatialLayout(cls);
+/** The main table: the first visible board in reading order. */
+const mainBoard = plan => plan.frames.filter(f => f.kind === 'board' && !f.hidden).sort((a, b) => a.order - b.order)[0];
 import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
 import { frame as renderFrame, frameTitle, ICONS, per, card, boardCycle } from './render.js';
 import { createStage } from './stage.js';
@@ -43,7 +53,7 @@ const state = {
 
 // ---------- device preferences (not part of the plan) ----------
 function readPrefs() { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } }
-function writePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify({ mode: state.mode, override: state.override, theme: state.theme, accent: state.accent, arrange: state.arrange })); } catch { /* private mode */ } }
+function writePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify({ mode: state.mode, override: state.override, theme: state.theme, accent: state.accent, arrange: state.arrange, focusSeen: state.focusSeen ? 1 : 0 })); } catch { /* private mode */ } }
 
 // ---------- appearance (a device preference, not part of the plan) ----------
 function applyAppearance() {
@@ -155,7 +165,8 @@ function render() {
   document.body.dataset.arrange = cols ? 'columns' : '';
   document.querySelector('[data-act="arrangeColumns"]')?.setAttribute('aria-pressed', String(cols));
   const ctx = { cls: state.cls, mode: state.mode, periods: state.periods, expanded: state.expanded, whatIf: state.whatIf, withProposed: state.withProposed, from: today() };
-  const frames = plan.frames.filter(f => !f.hidden).sort((a, b) => a.order - b.order);
+  const frames = FOCUS ? [mainBoard(plan)].filter(Boolean) : plan.frames.filter(f => !f.hidden).sort((a, b) => a.order - b.order);
+  document.body.dataset.focus = FOCUS ? 'true' : '';
   worldEl.innerHTML = frames.map(f => renderFrame(f, plan, spatial ? (cols ? { w: layout[f.id].w, minH: layout[f.id].minH } : layout[f.id]) : null, ctx)).join('');
   if (cols) { worldEl.style.width = ''; worldEl.style.height = ''; }
   else if (spatial) {
@@ -406,6 +417,17 @@ function fileMenu(anchor) {
 }
 function viewMenu(anchor) {
   const spatial = isSpatial(state.cls);
+  if (FOCUS) return openMenu(anchor, [
+    { label: 'All payments…', hint: 'Every regular payment in one list, to tidy up', run: paymentsDialog },
+    { label: 'Appearance…', hint: 'Colour, light or dark', run: appearanceDialog },
+    '-',
+    { heading: 'Mode' },
+    { label: 'Plan', hint: 'Add and change things', checked: state.mode === 'plan', run: () => setMode('plan') },
+    { label: 'Review', hint: 'Read-only', checked: state.mode === 'review', run: () => setMode('review') },
+    '-',
+    { heading: 'Layout for' },
+    ...[['auto', 'This screen (automatic)'], ['desktop', 'Desktop'], ['tablet', 'Tablet'], ['mobile', 'Phone']].map(([k, l]) => ({ label: l, checked: state.override === k, run: () => setOverride(k) })),
+  ]);
   openMenu(anchor, [
     { label: 'Tidy up', hint: 'Pack frames neatly to fit the screen', disabled: !spatial || isColumns(), run: tidyUp },
     { label: 'Line up as columns', hint: 'Every frame side by side in one row, made for ultrawide', checked: isColumns(), disabled: !spatial, run: () => setArrange(isColumns() ? 'free' : 'columns') },
@@ -428,6 +450,13 @@ function viewMenu(anchor) {
   ]);
 }
 function addMenu(anchor) {
+  if (FOCUS) return openMenu(anchor, [
+    { label: 'A cost or money in…', run: () => itemDialog(null) },
+    { label: 'An account…', run: () => accountDialog(null) },
+    { label: 'Something coming up…', hint: 'A one-off on a date, like a settlement', run: () => eventDialog(null) },
+    '-',
+    { label: 'Suggestions from your AI assistant…', run: assistantDialog },
+  ]);
   openMenu(anchor, [
     { label: 'A cost or money in…', run: () => itemDialog(null) },
     { label: 'An account…', run: () => accountDialog(null) },
@@ -445,7 +474,10 @@ function frameMenu(anchor, id) {
   const f = state.plan.frames.find(x => x.id === id), spatial = isSpatial(state.cls);
   const sorted = [...state.plan.frames].sort((a, b) => a.order - b.order), idx = sorted.indexOf(f);
   const orientable = ['tier', 'list', 'events'].includes(f.kind);
-  openMenu(anchor, [
+  const strip = list => list.filter((it, i, all) => it !== '-' || (i > 0 && i < all.length - 1 && all[i - 1] !== '-'));
+  const FOCUS_DROP = ['Expand', 'Collapse', 'Zoom to this', 'Earlier in reading order', 'Later in reading order', 'Rename…', 'Remove', 'Hide'];
+  const show = items => openMenu(anchor, FOCUS ? strip(items.filter(it => it === '-' || !FOCUS_DROP.includes(it.label))) : items);
+  show([
     ...(orientable ? [
       { label: 'Run across', hint: 'Left to right', checked: f.orientation === 'horizontal', run: () => setOrientation(f, 'horizontal') },
       { label: 'Run down', hint: 'Top to bottom', checked: f.orientation !== 'horizontal', run: () => setOrientation(f, 'vertical') },
@@ -1586,11 +1618,14 @@ state.mode = prefs.mode === 'review' ? 'review' : 'plan';
 state.override = ['auto', 'ultrawide', 'desktop', 'tablet', 'mobile'].includes(prefs.override) ? prefs.override : 'auto';
 state.theme = prefs.theme in MODES ? prefs.theme : 'system';
 state.arrange = prefs.arrange === 'columns' ? 'columns' : 'free';
+state.focusSeen = prefs.focusSeen === 1;
 state.accent = isHex(prefs.accent) ? prefs.accent.toLowerCase() : ACCENTS[0].hex;
 applyAppearance();
 const stored = loadStored();
 state.plan = stored || createPlan();
 lastCls = currentClass();
+// Focus mode opens on the 12-month table the first time; after that, whichever zoom was last chosen.
+if (FOCUS && !state.focusSeen) { const b = mainBoard(state.plan); if (b) { b.horizon = 'year'; persist(); } state.focusSeen = true; writePrefs(); }
 render();
 requestAnimationFrame(fitStart);
 if (!stored) welcomeDialog();
