@@ -456,7 +456,7 @@ function boardFrame(frame, plan, pos, ctx) {
     const c = cellChips(p, i, tier);
     return `<div class="fc-board__cell${colClass(i)}${i === cur ? ' is-current' : ''}${rows[i].past ? ' is-past' : ''}" role="cell" data-drop-cell data-col="${i}" data-tier="${tier}" data-r="${r}" data-c="${i}" tabindex="${r === 0 && i === cur ? 0 : -1}">
       ${c.html}${c.hidden ? moreBtn(c.hidden, i, p) : ''}${c.total != null ? totalBtn(c.total, i, tier, p) : ''}
-      <button class="fc-board__plus edit-only" data-act="addHere" data-col="${i}" data-tier="${tier}" data-start="${p.start}" data-end="${p.end}" data-past="${!!p.past}" aria-label="Add ${p.past ? 'a transaction' : 'a one-off'} to ${esc(tierById(tier).label)} in ${esc(p.label)}" title="Add here">${ICONS.plus}</button></div>`;
+      <button class="fc-board__plus edit-only" data-act="addHere" data-col="${i}" data-tier="${tier}" data-start="${p.start}" data-end="${p.end}" data-past="${!!p.past}" aria-label="Add ${p.past ? 'a transaction' : 'a one-off'} to ${esc(tierById(tier).label)} in ${esc(p.label)}">${ICONS.plus}<span>Add</span></button></div>`;
   };
   const eventCell = (p, i) => `<div class="fc-board__cell${colClass(i)}" role="cell" data-r="${TIER_ROWS.length}" data-c="${i}" tabindex="-1">${p.events.map(e => `<span class="fc-chip fc-chip--event"><span class="fc-chip__name">${esc(e.name)}</span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</b></span>`).join('') || '<span class="fc-board__none">—</span>'}</div>`;
   const showYear = frame.horizon === 'year' && hasAccounts && plan.items.some(x => x.status === 'confirmed');
