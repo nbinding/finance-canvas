@@ -603,6 +603,8 @@ body[data-arrange="columns"] [data-act="tidy"] { opacity: .4; }
 .fc-tool[aria-pressed="true"] { background: var(--nb-accent); color: var(--nb-accent-ink); box-shadow: var(--fc-accent-edge, none); }
 
 /* ---------- Focus mode: just the main table, as a normal scrolling page ---------- */
+/* In focus the toolbar lines up with the table's edges (the stage's 24px), at any width. */
+body[data-focus="true"]:is([data-cls="desktop"], [data-cls="ultrawide"]) .fc-toolbar { left: 24px; right: 24px; width: auto; transform: none; }
 body[data-focus="true"] .fc-stage { overflow: auto; touch-action: auto; padding: calc(var(--fc-toolbar-h) + 20px) 24px 150px; background-image: none !important; }
 body[data-focus="true"] .fc-world { position: static; transform: none !important; display: block; width: auto !important; height: auto !important; max-width: 3600px; margin: 0 auto; }
 body[data-focus="true"] .fc-frame { position: static; width: auto !important; height: auto !important; min-height: 0 !important; }
@@ -776,7 +778,7 @@ body[data-cls="mobile"] .fc-year__big { font-size: 2.4rem; }
 body[data-cls="mobile"] .fc-year__low { margin-top: 6px; }
 
 /* Tablet: a calmer toolbar, and the Year's lead laid out across rather than stacked */
-body[data-cls="tablet"] :is(.fc-brand__name, .fc-planname, .fc-panel--title > .fc-divider:last-of-type) { display: none; }
+body[data-cls="tablet"] :is(.fc-brand__name, .fc-planname, .fc-panel--title > .fc-divider.fc-wide-only) { display: none; }
 body[data-cls="tablet"] .fc-exit-long { display: none; }
 body[data-cls="tablet"] .fc-exit-short { display: inline; }
 @media (min-width: 600px) and (max-width: 1100px) {
