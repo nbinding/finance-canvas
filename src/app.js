@@ -19,6 +19,7 @@ import { frame as renderFrame, frameTitle, ICONS, per, card, boardCycle } from '
 import { createStage } from './stage.js';
 import { ASSISTANT_PROMPT } from './assistant.js';
 import { readStatement, findRegular } from './statement.js';
+import { autoSort, sortOne, insights, KINDS } from './spending.js';
 
 const KEY = 'finance-canvas:plan';
 // Shortcut hints match the keyboard: ⌘ on Apple devices, Ctrl elsewhere.
@@ -44,7 +45,8 @@ const state = {
   accent: ACCENTS[0].hex,
   cls: 'desktop',
   periods: {},
-  expanded: {},   // board id → Set of opened column indexes (view state, not saved)
+  expanded: {},   // board id → Set of opened columns, by start date (view state, not saved)
+  drill: {},      // board id → Set of months opened into weeks (view state, not saved)
   displaced: {},  // board id → { frame id: px pushed down } so frames can come back up when the board shrinks
   whatIf: new Set(), // items switched off for a what-if preview (not saved until made real)
   withProposed: false, // preview: count suggestions as if confirmed
@@ -165,7 +167,8 @@ function render() {
   const cols = isColumns();
   document.body.dataset.arrange = cols ? 'columns' : '';
   document.querySelector('[data-act="arrangeColumns"]')?.setAttribute('aria-pressed', String(cols));
-  const ctx = { cls: state.cls, mode: state.mode, periods: state.periods, expanded: state.expanded, whatIf: state.whatIf, withProposed: state.withProposed, from: today() };
+  const ins = insights(plan);
+  const ctx = { ins, cls: state.cls, mode: state.mode, periods: state.periods, expanded: state.expanded, drill: state.drill, whatIf: state.whatIf, withProposed: state.withProposed, from: today(), spent: ins?.thisMonth };
   const frames = FOCUS ? [mainBoard(plan)].filter(Boolean) : plan.frames.filter(f => !f.hidden).sort((a, b) => a.order - b.order);
   document.body.dataset.focus = FOCUS ? 'true' : '';
   worldEl.innerHTML = frames.map(f => renderFrame(f, plan, spatial ? (cols ? { w: layout[f.id].w, minH: layout[f.id].minH } : layout[f.id]) : null, ctx)).join('');
@@ -245,6 +248,8 @@ function nextAction() {
   const p = state.plan, st = stability(p);
   if (!p.items.length && !p.accounts.length) return { label: 'Add your first cost', act: 'addItem', tier: 'must' };
   if (st.proposed) return { label: `Review ${st.proposed} ${st.proposed === 1 ? 'suggestion' : 'suggestions'}`, act: 'review' };
+  const unsorted = (p.transactions || []).filter(x => !x.sort).length;
+  if (unsorted) return { label: `Sort ${unsorted} ${unsorted === 1 ? 'payment' : 'payments'}`, act: 'sort' };
   if (!p.accounts.length) return { label: 'Add what’s in your accounts', act: 'addAccount' };
   if (!p.items.some(i => i.tier === 'income')) return { label: 'Add your money in', act: 'addItem', tier: 'income' };
   if (!st.stable && p.items.some(i => i.tier === 'cancel' && i.status === 'confirmed')) return { label: 'See what you could cancel', act: 'whatIf' };
@@ -324,7 +329,7 @@ function gotoFrame(id, { flash } = {}) {
 function boardRows(frameId) {
   const f = state.plan.frames.find(x => x.id === frameId);
   const cycle = boardCycle(f, state.plan);
-  return project(state.plan, f.horizon, today(), { cycle, exclude: state.whatIf, includeProposed: state.withProposed });
+  return project(state.plan, f.horizon, today(), { cycle, exclude: state.whatIf, includeProposed: state.withProposed, drill: f.horizon === 'year' ? state.drill[frameId] : null });
 }
 const changePayment = (pl, itemId, orig, patch) => {
   const byDate = (pl.overrides ||= {})[itemId] ||= {};
@@ -419,8 +424,11 @@ function fileMenu(anchor) {
 }
 function viewMenu(anchor) {
   const spatial = isSpatial(state.cls);
+  const hasTx = !!(state.plan.transactions || []).length;
   if (FOCUS) return openMenu(anchor, [
     { label: 'All payments…', hint: 'Every regular payment in one list, to tidy up', run: paymentsDialog },
+    { label: 'Sort your spending…', hint: hasTx ? 'Bills, budgets or unplanned' : 'Import a bank statement first', run: () => (hasTx ? sortDialog() : pickStatement()) },
+    { label: 'What your spending says…', disabled: !hasTx, run: insightsDialog },
     { label: 'Appearance…', hint: 'Colour, light or dark', run: appearanceDialog },
     '-',
     { heading: 'Mode' },
@@ -896,6 +904,7 @@ function startBlank() {
   const plan = createPlan();
   const { frames, layout } = arrange(plan, 'weeks', isSpatial(state.cls) ? state.cls : 'desktop');
   plan.frames = frames;
+  if (FOCUS) plan.frames.filter(f => f.kind === 'board').forEach(f => { f.horizon = 'year'; });
   if (isSpatial(state.cls)) plan.layouts[state.cls] = layout;
   replacePlan(plan);
 }
@@ -1414,6 +1423,7 @@ function quickSetupDialog() {
     close();
     const { frames, layout } = arrange(plan, 'weeks', isSpatial(state.cls) ? state.cls : 'desktop');
     plan.frames = frames;
+    if (FOCUS) plan.frames.filter(f => f.kind === 'board').forEach(f => { f.horizon = 'year'; });
     if (payItem?.nextDate && ['monthly', 'four-weekly'].includes(payItem.frequency)) plan.frames.filter(f => f.kind === 'board').forEach(f => { f.monthCycle = payItem.id; });
     if (isSpatial(state.cls)) plan.layouts[state.cls] = layout;
     replacePlan(plan);
@@ -1529,24 +1539,157 @@ function statementDialog(text, name) {
           ${accounts.map(a => `<option value="${esc(a.id)}">Update “${esc(a.name)}”</option>`).join('')}
           <option value="new" ${accounts.length ? '' : 'selected'}>Add as a new account</option>
         </select></fieldset>` : ''}
-      <div class="nb-privacy">${ICONS.lock}<p>The statement is read in this browser and isn’t uploaded anywhere. Only the payments you tick are kept, not the transactions.</p></div>
+      <label class="nb-choice"><input type="checkbox" name="keep" checked><span class="nb-choice__text"><strong>Keep the transactions so I can sort my spending</strong><small>Into bills, budgets and unplanned spending, to see what your plan is missing. They stay on this device.</small></span></label>
+      <div class="nb-privacy">${ICONS.lock}<p>The statement is read in this browser and isn’t uploaded anywhere.</p></div>
       <div class="nb-dialog__actions"><button class="nb-button">Add to my plan</button></div>
     </form>`, { wide: true });
   $('#stform').addEventListener('submit', e => {
     e.preventDefault();
     const fd = new FormData(e.target);
     const items = fd.getAll('f').map(i => found[+i]);
-    const bal = fd.get('bal');
+    const bal = fd.get('bal'), keep = !!fd.get('keep');
     close();
     const res = mergeProposal(state.plan, { items }, { source: 'import' });
     commit(p => {
       Object.assign(p, res.plan);
+      if (keep) {
+        const seen = new Set((p.transactions || []).map(x => `${x.date}|${x.description}|${x.amount}`));
+        const fresh = parsed.transactions.filter(x => !seen.has(`${x.date}|${x.description}|${x.amount}`)).map(x => ({ ...x, id: uid(), sort: null }));
+        p.transactions = autoSort(p, [...(p.transactions || []), ...fresh]);
+      }
       if (bal && parsed.balance) {
         if (bal === 'new') p.accounts.push(cleanAccount({ name: 'Current account', type: 'current', balance: parsed.balance.amount, asOf: parsed.balance.date, source: 'import' }));
         else { const a = p.accounts.find(x => x.id === bal); if (a) Object.assign(a, { balance: parsed.balance.amount, asOf: parsed.balance.date, status: 'confirmed' }); }
       }
     }, `Added ${res.added} ${res.added === 1 ? 'suggestion' : 'suggestions'}${res.updated ? `, updated ${res.updated}` : ''}${bal && parsed.balance ? ' and the balance' : ''}`);
-    if (res.added || res.updated) setTimeout(reviewDialog, 400);
+    const left = (state.plan.transactions || []).filter(x => !x.sort).length;
+    if (keep) setTimeout(() => sortDialog({ intro: true }), 400);
+    else if (res.added || res.updated) setTimeout(reviewDialog, 400);
+  });
+}
+
+// ---------- sorting spending ----------
+const payeeName = s => s.replace(/\.(co\.uk|com|net|org)\b/gi, ' ').replace(/\b(card payment to|card payment|contactless|direct debit|dd|so|bgc|fpo|fpi|pos|deb)\b/gi, ' ').replace(/\bon \d{2}[-/]\d{2}\b/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+
+/**
+ * Sort your spending: one transaction at a time, biggest first. Three plain choices (part of a bill, a budget,
+ * unplanned), plus money in and not spending, with number keys. Choosing teaches the payee, so its twins sort too.
+ */
+function sortDialog({ intro = false } = {}) {
+  const queue = () => (state.plan.transactions || []).filter(x => !x.sort).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+  let step = 'kind', done = 0, note = '';
+  const total = queue().length;
+  if (!total) return insightsDialog();
+  const close = dialog('Sort your spending', '<div id="sortbox"></div>', { wide: true });
+  dialogEl.classList.add('fc-dialog--sort');
+  const box = $('#sortbox');
+  const items = state.plan.items;
+  const choices = tx => tx.amount > 0 ? ['income', 'skip'] : ['bill', 'budget', 'unplanned', 'skip'];
+  const draw = () => {
+    const q = queue(), tx = q[0];
+    if (!tx) { close(); toast(`All sorted${done ? `: ${done} by you` : ''}`); return setTimeout(insightsDialog, 250); }
+    const twins = q.filter(x => x !== tx && payeeName(x.description) === payeeName(tx.description)).length;
+    const auto = (state.plan.transactions || []).filter(x => x.sort?.auto).length;
+    const pct = Math.round(((total - q.length) / Math.max(1, total)) * 100);
+    const list = kind => {
+      const pool = items.filter(i => i.status !== 'cancelled' && (kind === 'bill' ? !['income', 'buffer'].includes(i.tier) : kind === 'budget' ? i.tier === 'buffer' : i.tier === 'income'));
+      const amt = Math.abs(tx.amount), key = payeeName(tx.description).toLowerCase();
+      const score = i => (key.split(' ').some(w => w.length > 2 && i.name.toLowerCase().includes(w)) ? 2 : 0) + (Math.abs(i.amount - amt) <= Math.max(1, i.amount * 0.15) ? 1 : 0);
+      return pool.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+    };
+    box.innerHTML = `
+      ${intro && !done ? `<p class="fc-sort__intro">${auto ? `We sorted ${auto} automatically. ` : ''}${q.length} left for you, biggest first. Each choice also sorts others from the same place.</p>` : ''}
+      <div class="fc-sort__progress"><div class="nb-meter" style="--nb-meter:${(pct / 100).toFixed(3)}" role="meter" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${total - q.length} of ${total} sorted"><span class="nb-meter__fill"></span></div><span>${q.length} to go</span></div>
+      <article class="fc-tx" aria-live="polite">
+        <p class="fc-tx__date">${esc(fmtLong(tx.date))}</p>
+        <h3 class="fc-tx__name">${esc(payeeName(tx.description) || tx.description)}</h3>
+        <p class="fc-tx__raw">${esc(tx.description)}</p>
+        <p class="fc-tx__amount" data-in="${tx.amount > 0}">${tx.amount > 0 ? '+' : '−'}${esc(money(Math.abs(tx.amount)).replace('−', ''))}</p>
+        ${twins ? `<p class="fc-tx__twins">${twins} more from here will be sorted the same way</p>` : ''}
+        ${note ? `<p class="fc-tx__note" role="status">${esc(note)}</p>` : ''}
+      </article>
+      ${step === 'kind' ? `<div class="fc-sort__choices fc-sort__choices--${choices(tx).length}">${choices(tx).map((k, n) => `<button class="fc-sort__choice" data-kind="${k}" ${k === 'skip' ? 'data-quiet="true"' : ''}>
+          <kbd class="nb-key">${n + 1}</kbd><strong>${esc(KINDS[k].label)}</strong><small>${esc(KINDS[k].hint)}</small></button>`).join('')}</div>`
+      : `<div class="fc-sort__pick"><p class="fc-sort__q">${step === 'bill' ? 'Which bill is it part of?' : step === 'budget' ? 'Which budget?' : 'Which money in?'}</p>
+          <div class="fc-sort__items">${list(step).slice(0, 8).map((i, n) => `<button class="fc-sort__item" data-item="${esc(i.id)}"><kbd class="nb-key">${n + 1}</kbd><span>${esc(i.name)}</span><small>${esc(money(i.amount))} ${esc(per(i.frequency))}</small></button>`).join('')}</div>
+          <button class="nb-text-button" data-new="${step}">${step === 'bill' ? 'It’s a bill that isn’t in my plan yet' : step === 'budget' ? 'Start a new budget for this' : 'Add it as new money in'}</button></div>`}
+      <div class="fc-sort__foot">
+        ${step === 'kind' ? `<button class="nb-text-button" data-do="later">Decide later</button>` : `<button class="nb-text-button" data-do="back"><kbd class="nb-key">Esc</kbd> Back</button>`}
+        <span class="nb-small fc-sort__undo">${done ? `${done} sorted · ` : ''}<span class="fc-sort__undokey">${UNDO.replace(' to undo', '')} undoes</span></span>
+      </div>`;
+    box.querySelector('.fc-sort__choice, .fc-sort__item')?.focus({ preventScroll: true });
+  };
+  const choose = (kind, itemId) => {
+    const tx = queue()[0];
+    const r = sortOne(state.plan, tx.id, { kind, itemId });
+    done++; step = 'kind';
+    note = r.alsoSorted ? `Sorted ${r.alsoSorted} more from ${payeeName(tx.description)} the same way.` : '';
+    commit(p => { p.transactions = r.transactions; p.sortRules = r.sortRules; });
+    draw();
+  };
+  const newItem = kind => {
+    const tx = queue()[0], name = payeeName(tx.description) || 'New payment';
+    const it = cleanItem(kind === 'budget'
+      ? { name: 'Everyday spending', amount: Math.round(Math.abs(tx.amount) * 4), frequency: 'monthly', tier: 'buffer' }
+      : { name, amount: Math.abs(tx.amount), frequency: 'monthly', tier: kind === 'income' ? 'income' : 'important', nextDate: addMonths1(tx.date) });
+    commit(p => { p.items.push(it); });
+    choose(kind, it.id);
+    toast(`Added ${it.name} to your plan. You can change it in Payments.`, 3500);
+  };
+  box.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.kind) { const k = b.dataset.kind; if (k === 'unplanned' || k === 'skip') return choose(k); step = k; note = ''; return draw(); }
+    if (b.dataset.item) return choose(step, b.dataset.item);
+    if (b.dataset.new) return newItem(b.dataset.new);
+    if (b.dataset.do === 'back') { step = 'kind'; return draw(); }
+    if (b.dataset.do === 'later') { close(); toast('Sort the rest any time from View'); }
+  });
+  box.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && step !== 'kind') { e.preventDefault(); e.stopPropagation(); step = 'kind'; return draw(); }
+    const n = Number(e.key);
+    if (!n) return;
+    const btns = [...box.querySelectorAll(step === 'kind' ? '.fc-sort__choice' : '.fc-sort__item')];
+    if (btns[n - 1]) { e.preventDefault(); btns[n - 1].click(); }
+  });
+  draw();
+}
+const addMonths1 = d => { const x = new Date(d + 'T00:00:00Z'); x.setUTCMonth(x.getUTCMonth() + 1); return x.toISOString().slice(0, 10); };
+
+/** What your spending says: real budget costs, unplanned spending, bills that changed. Each with a one-tap fix. */
+function insightsDialog() {
+  const ins = insights(state.plan);
+  if (!ins) { toast('Import a bank statement first'); return pickStatement(); }
+  const r10 = v => Math.ceil(v / 10) * 10;
+  const unplannedItem = state.plan.items.find(i => i.tier === 'buffer' && i.cushion && /unplanned/i.test(i.name));
+  const close = dialog('What your spending says', `<div class="nb-stack fc-insights">
+      <p class="nb-small">From your statement, ${esc(fmtLong(ins.from))} to ${esc(fmtLong(ins.to))}: ${ins.count} transactions. Averages are per month.</p>
+      ${ins.unsorted ? `<div class="nb-note"><span class="nb-status nb-status--later nb-status--sm" aria-hidden="true">?</span><p><strong>${ins.unsorted} not sorted yet.</strong> The figures below leave them out.</p><button class="nb-button nb-button--secondary" data-do="sort">Sort them</button></div>` : ''}
+      <section class="fc-ins">
+        <p class="fc-ins__eyebrow">Unplanned spending</p>
+        <p class="fc-ins__big">${esc(money(Math.round(ins.unplanned.monthly)))}<small> a month</small></p>
+        ${ins.unplanned.top.length ? `<p class="nb-small">Mostly ${ins.unplanned.top.map(x => esc(payeeName(x.name))).join(', ')}.</p>` : '<p class="nb-small">Nothing sorted as unplanned.</p>'}
+        ${ins.unplanned.monthly >= 1 ? `<button class="nb-button" data-do="unplanned" data-amount="${r10(ins.unplanned.monthly)}">${unplannedItem ? `Update “${esc(unplannedItem.name)}” to` : 'Plan for'} ${esc(money(r10(ins.unplanned.monthly)))} a month</button>` : ''}
+      </section>
+      ${ins.budgets.length ? `<section class="fc-ins"><p class="fc-ins__eyebrow">Budgets</p>
+        <ul class="fc-ins__list">${ins.budgets.map(b => { const f = b.planned ? b.actual / b.planned : 1; return `<li>
+          <div class="fc-ins__row"><strong>${esc(b.name)}</strong><span>${esc(money(Math.round(b.actual)))} <small>spent · plan ${esc(money(Math.round(b.planned)))}</small></span></div>
+          <div class="nb-meter" style="--nb-meter:${Math.min(1, f).toFixed(3)}" ${f > 1.05 ? 'data-over="true"' : ''} role="meter" aria-valuenow="${Math.round(f * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(b.name)}: ${esc(money(Math.round(b.actual)))} a month against a plan of ${esc(money(Math.round(b.planned)))}"><span class="nb-meter__fill"></span></div>
+          ${Math.abs(b.actual - b.planned) > Math.max(5, b.planned * 0.05) ? `<button class="nb-text-button" data-do="budget" data-id="${esc(b.id)}" data-amount="${Math.round(b.actual)}">Plan ${esc(money(Math.round(b.actual)))} a month instead</button>` : '<small class="nb-small">On plan</small>'}</li>`; }).join('')}</ul></section>` : ''}
+      ${ins.bills.length ? `<section class="fc-ins"><p class="fc-ins__eyebrow">Bills that changed</p>
+        <ul class="fc-ins__list">${ins.bills.map(b => `<li><div class="fc-ins__row"><strong>${esc(b.name)}</strong><span>${esc(money(b.latest))} <small>last time · plan ${esc(money(b.planned))}</small></span></div>
+          <button class="nb-text-button" data-do="bill" data-id="${esc(b.id)}" data-amount="${b.latest}">Use ${esc(money(b.latest))}</button></li>`).join('')}</ul></section>` : ''}
+      <div class="nb-dialog__actions"><button class="nb-button nb-button--secondary" data-nb-close>Done</button></div>
+    </div>`, { wide: true });
+  close.body.addEventListener('click', e => {
+    const b = e.target.closest('[data-do]'); if (!b) return;
+    const amount = Number(b.dataset.amount);
+    if (b.dataset.do === 'sort') { close(); return sortDialog(); }
+    if (b.dataset.do === 'unplanned') {
+      commit(p => { const u = p.items.find(i => i.tier === 'buffer' && i.cushion && /unplanned/i.test(i.name)); if (u) Object.assign(u, { amount, frequency: 'monthly', status: 'confirmed' }); else p.items.push(cleanItem({ name: 'Unplanned spending', amount, frequency: 'monthly', tier: 'buffer', cushion: true })); }, `Planned ${money(amount)} a month for unplanned spending`);
+      b.disabled = true; b.textContent = 'Added to your plan';
+    }
+    if (b.dataset.do === 'budget') { commit(p => { const it = p.items.find(i => i.id === b.dataset.id); it.amount = Math.round(amount / FREQUENCIES[it.frequency].perMonth * 100) / 100; }, 'Budget updated'); b.replaceWith(Object.assign(document.createElement('small'), { className: 'nb-small', textContent: 'Updated' })); }
+    if (b.dataset.do === 'bill') { commit(p => { p.items.find(i => i.id === b.dataset.id).amount = amount; }, 'Bill updated'); b.replaceWith(Object.assign(document.createElement('small'), { className: 'nb-small', textContent: 'Updated' })); }
   });
 }
 $('#fileinput').addEventListener('change', e => { readFile(e.target.files[0]); e.target.value = ''; });
@@ -1609,13 +1752,23 @@ document.addEventListener('click', e => {
     case 'horizon': return commit(p => { p.frames.find(f => f.id === frameId).horizon = t.dataset.horizon; const r = p.layouts[state.cls]?.[frameId]; if (r) r.w = Math.max(r.w, defaultSize({ kind: 'board', horizon: t.dataset.horizon }, state.cls).w); settle(p, frameId); });
     case 'period': state.periods[frameId] = (state.periods[frameId] || 0) + Number(t.dataset.step); return render();
     case 'expandCol': case 'collapseCol': {
-      const set = (state.expanded[frameId] ||= new Set()), col = Number(t.dataset.col);
-      if (act === 'expandCol') set.add(col); else set.delete(col);
+      const set = (state.expanded[frameId] ||= new Set()), key = t.dataset.key;
+      if (act === 'expandCol') set.add(key); else set.delete(key);
       render();
-      const again = worldEl.querySelector(`[data-frame="${CSS.escape(frameId)}"] [data-act="${act === 'expandCol' ? 'collapseCol' : 'expandCol'}"][data-col="${col}"]`);
-      again?.focus({ preventScroll: true });
+      worldEl.querySelector(`[data-frame="${CSS.escape(frameId)}"] [data-act="${act === 'expandCol' ? 'collapseCol' : 'expandCol'}"][data-key="${key}"]`)?.focus({ preventScroll: true });
       return;
     }
+    case 'drill': {
+      // Open a month into its weeks in place (or close it). Keep the month in view.
+      const set = (state.drill[frameId] ||= new Set()), m = Number(t.dataset.month), opening = !set.has(m);
+      if (opening) set.add(m); else set.delete(m);
+      render();
+      const target = worldEl.querySelector(`[data-frame="${CSS.escape(frameId)}"] ${opening ? `.fc-board__month[data-month="${m}"]` : `.fc-board__label--drill[data-month="${m}"]`}`);
+      target?.closest('.fc-board__head, .fc-week')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest', inline: 'center' });
+      return;
+    }
+    case 'sort': return sortDialog();
+    case 'spendingInsights': return insightsDialog();
     case 'breakdown': return breakdownDialog(frameId, t.dataset);
     case 'confirm': case 'dismiss': {
       const c = t.closest('[data-item], [data-event]');

@@ -255,11 +255,43 @@ export function spreadAmount(plan, item, start, end) {
  * (for what-if previews). Short periods use real payment dates and one-off changes; long periods use monthly averages.
  * Recurring amounts rise with inflation from the second year on.
  */
-export function project(plan, horizon, from = today(), { cycle = null, exclude = null, includeProposed = false } = {}) {
+export function project(plan, horizon, from = today(), opts = {}) {
+  return projectPeriods(plan, drill(periods(horizon, from, opts.cycle), opts.drill, from), from, opts);
+}
+
+/**
+ * Open some periods into their weeks, in place: each period whose index is in `open` is replaced by its Monday-to-Sunday
+ * weeks (clipped to the period, the first starting no earlier than today). The weeks carry `parent` (the period's
+ * index) so a table can group them under their month.
+ */
+export function drill(ps, open, from) {
+  if (!open || !open.size) return ps;
+  const out = [];
+  ps.forEach((p, i) => {
+    if (!open.has(i)) { out.push({ ...p, index: i }); return; }
+    let s = p.start;
+    while (s < p.end) {
+      const e = [addDays(startOfWeek(s), 7), p.end].sort()[0];
+      out.push({ start: s, end: e, label: weekLabel(s, addDays(e, -1)), parent: i, week: true });
+      s = e;
+    }
+  });
+  return out;
+}
+
+/** '1–7 Dec', or '29 Dec – 4 Jan' across a month end, or '5 Dec' for a single day. */
+export function weekLabel(a, b) {
+  const [da, db] = [a, b].map(d => new Date(d + 'T00:00:00Z'));
+  const day = d => d.getUTCDate(), mon = d => d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
+  if (a === b) return `${day(da)} ${mon(da)}`;
+  return mon(da) === mon(db) ? `${day(da)}–${day(db)} ${mon(db)}` : `${day(da)} ${mon(da)} – ${day(db)} ${mon(db)}`;
+}
+
+/** Project the plan over any list of periods (see project()). */
+export function projectPeriods(plan, ps, from = today(), { exclude = null, includeProposed = false } = {}) {
   const inflation = plan.settings?.inflation ?? 0.025;
   // Three running balances: everything (balance), bills only (the true balance) and bills + budgets.
   let balance = balanceToday(plan, from, { exclude, includeProposed }).amount, balanceBills = balance, balanceBudgets = balance;
-  const ps = periods(horizon, from, cycle);
   const short = ps.every(p => daysBetween(p.start, p.end) <= 92);
   const items = (plan.items || []).filter(i => counts(i, { includeProposed }) && !exclude?.has(i.id));
   const events = (plan.events || []).filter(e => e.status === 'confirmed');

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { goneEarlier, spreadAmount, balanceToday, checks, addDays, addMonths, occurrences, amountIn, monthly, runway, describeRunway, stability, periods, project, liquid, payCycle, answers, dailyBalances } from '../src/engine.js';
+import { drill, weekLabel, goneEarlier, spreadAmount, balanceToday, checks, addDays, addMonths, occurrences, amountIn, monthly, runway, describeRunway, stability, periods, project, liquid, payCycle, answers, dailyBalances } from '../src/engine.js';
 
 const item = o => ({ id: 'x', name: 'x', amount: 100, frequency: 'monthly', tier: 'must', status: 'confirmed', ...o });
 const plan = o => ({ settings: { inflation: 0 }, accounts: [], items: [], events: [], ...o });
@@ -257,4 +257,18 @@ test('pay months run payday to payday on the Months view', () => {
   assert.equal(rows[1].balance, 4100, 'closes the day before the next pay');
   assert.equal(periods('year', '2026-12-05', payCycle(item({ tier: 'income', frequency: 'weekly', nextDate: '2026-12-11' })))[0].natural, '2026-12-01', 'weekly pay keeps calendar months');
   assert.equal(goneEarlier(plan({ items: [item({ id: 'r', name: 'Rent', amount: 900, nextDate: '2026-11-30' })] }), '2026-12-05', 'year', '2026-11-28').length, 1, 'since payday, not since the 1st');
+});
+
+test('a month opens into its weeks in place, and balances still run across', () => {
+  const p = plan({ accounts: [{ type: 'current', balance: 1000, status: 'confirmed' }], items: [item({ id: 'rent', amount: 600, nextDate: '2027-01-15' })] });
+  const closed = project(p, 'year', '2026-12-12');
+  const open = project(p, 'year', '2026-12-12', { drill: new Set([1]) });
+  const jan = open.filter(r => r.parent === 1);
+  assert.deepEqual(jan.map(r => r.label), ['1–3 Jan', '4–10 Jan', '11–17 Jan', '18–24 Jan', '25–31 Jan']);
+  assert.equal(jan.find(r => r.label === '11–17 Jan').out, 600);
+  assert.equal(jan.at(-1).balance, closed[1].balance, 'the last week ends where the month did');
+  assert.equal(open.at(-1).balance, closed.at(-1).balance);
+  assert.equal(open[0].index, 0);
+  assert.equal(weekLabel('2026-12-29', '2027-01-04'), '29 Dec – 4 Jan');
+  assert.equal(drill([{ start: '2026-12-12', end: '2027-01-01' }], new Set([0]))[0].start, '2026-12-12', 'starts today, not last Monday');
 });

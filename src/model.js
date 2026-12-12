@@ -130,6 +130,25 @@ export function cleanFrame(raw = {}, order = 0) {
   return frame;
 }
 
+/** Transactions from a statement, with how each was sorted (see spending.js). Kept on this device only. */
+const SORT_KINDS = ['bill', 'budget', 'unplanned', 'income', 'skip'];
+export function cleanTransactions(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(-5000).map(t => {
+    const d = date(t?.date); if (!d) return null;
+    const amount = Number(t.amount);
+    if (!Number.isFinite(amount) || !amount) return null;
+    const s = t.sort && SORT_KINDS.includes(t.sort.kind) ? { kind: t.sort.kind, ...(typeof t.sort.itemId === 'string' && /^[\w-]{1,64}$/.test(t.sort.itemId) ? { itemId: t.sort.itemId } : {}), ...(t.sort.auto ? { auto: true } : {}) } : null;
+    return { id: id(t.id), date: d, description: str(t.description, 140) || 'Unknown', amount: Math.round(Math.max(-1e9, Math.min(1e9, amount)) * 100) / 100, sort: s };
+  }).filter(Boolean);
+}
+function cleanRules(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw).slice(0, 2000)) if (k.length <= 80 && v && SORT_KINDS.includes(v.kind)) out[str(k, 80)] = { kind: v.kind, ...(typeof v.itemId === 'string' && /^[\w-]{1,64}$/.test(v.itemId) ? { itemId: v.itemId } : {}) };
+  return out;
+}
+
 /** One-off changes to single payments: { itemId: { 'YYYY-MM-DD' (date it was due): { status, amount, date } } }. */
 export function cleanOverrides(raw) {
   const out = {};
@@ -184,7 +203,7 @@ export function defaultFrames() {
 
 export function createPlan(name = 'My plan') {
   const now = new Date().toISOString();
-  return { format: FORMAT, version: VERSION, meta: { name, createdAt: now, updatedAt: now }, settings: { inflation: 0.025 }, accounts: [], items: [], events: [], overrides: {}, frames: defaultFrames(), layouts: {} };
+  return { format: FORMAT, version: VERSION, meta: { name, createdAt: now, updatedAt: now }, settings: { inflation: 0.025 }, accounts: [], items: [], events: [], overrides: {}, transactions: [], sortRules: {}, frames: defaultFrames(), layouts: {} };
 }
 
 /** Turn any parsed JSON into a valid plan, or throw a message a person can act on. */
@@ -208,6 +227,8 @@ export function normalisePlan(raw) {
     items: (raw.items || []).slice(0, 2000).map(i => cleanItem(i)),
     events: (raw.events || []).slice(0, 500).map(e => cleanEvent(e)),
     overrides: cleanOverrides(raw.overrides),
+    transactions: cleanTransactions(raw.transactions),
+    sortRules: cleanRules(raw.sortRules),
     frames,
     layouts: cleanLayouts(raw.layouts, new Set(frames.map(f => f.id))),
   };

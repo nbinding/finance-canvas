@@ -17,3 +17,16 @@
 
 /* Help with numbers: a little more space between digits */
 html[data-nb-number-help="true"] :is(.nb-money, .nb-sum__total, .nb-answers dd, .nb-sum__working) { letter-spacing: .06em; }
+
+/* Meter: how much of an amount is used. Used is solid; what's left is the system's hatch, so the two read apart
+   in greyscale. Over budget: the bar fills and gains a ring, and the figure says how much over (never colour alone).
+   <div class="nb-meter" style="--nb-meter: .62" role="meter" aria-valuenow="62" aria-valuemin="0" aria-valuemax="100"
+        aria-label="Food: £210 of £340 used"><span class="nb-meter__fill"></span></div> */
+.nb-meter { position: relative; height: 8px; border-radius: var(--nb-radius-pill); background: var(--nb-hatch-a); color: var(--nb-ink); overflow: hidden; opacity: .9; }
+.nb-meter::before { content: ''; position: absolute; inset: 0; background: var(--nb-panel); opacity: .55; }
+.nb-meter__fill { position: absolute; inset-block: 0; inset-inline-start: 0; width: calc(min(1, var(--nb-meter, 0)) * 100%); border-radius: inherit; background: var(--nb-ink); }
+.nb-meter[data-over="true"] { box-shadow: 0 0 0 2px var(--nb-surface), 0 0 0 3.5px var(--nb-ink); }
+
+/* Key hint: the keyboard shortcut for a choice, shown on devices with a keyboard. <kbd class="nb-key">1</kbd> */
+.nb-key { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 6px; box-shadow: inset 0 0 0 1.5px currentColor, 0 1.5px 0 currentColor; font: 600 .75rem/1 var(--nb-font-mono); opacity: .75; }
+@media (hover: none) { .nb-key { display: none; } }

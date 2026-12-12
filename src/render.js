@@ -271,6 +271,62 @@ function answerStrip(plan, frame, ctx) {
     </div>${checkLine}${withP}${preview}`;
 }
 
+/**
+ * The Year: the next 12 months at a glance. A lead with the two numbers that matter (where you end up, and the
+ * tightest day on the way), then twelve month tiles laid over a day-by-day landscape of the balance.
+ * Each tile shows that month's closing balance; tapping one opens the month into its weeks in the table below.
+ */
+function yearRibbon(plan, months, days, { second, drillSet, ins }) {
+  if (!days?.length) return '';
+  const n = months.length, VW = 1200, H = 120;
+  const val = d => d.bills;
+  const pts = days.map(d => {
+    const i = months.findIndex(m => d.date >= m.start && d.date < m.end), m = months[i];
+    const len = Math.max(1, (Date.parse(m.end) - Date.parse(m.start)) / 864e5);
+    return { x: ((i + ((Date.parse(d.date) - Date.parse(m.start)) / 864e5 + 1) / len) / n) * VW, v: val(d), d };
+  });
+  pts.unshift({ x: 0, v: months[0].openingBills });
+  const vals = pts.map(p => p.v), max = Math.max(0, ...vals), min = Math.min(0, ...vals), pad = 10;
+  const y = v => pad + (max === min ? 0.5 : (max - v) / (max - min)) * (H - pad * 2);
+  const line = pts.map((p, i) => (i ? `H${p.x.toFixed(1)}V${y(p.v).toFixed(1)}` : `M0,${y(p.v).toFixed(1)}`)).join('');
+  const zero = y(0);
+  const area = `${line}V${H}H0Z`;
+  let low = pts[1]; for (const p of pts.slice(1)) if (p.v < low.v) low = p;
+  const end = months.at(-1).balanceBills, endAll = second === 'budgets' ? months.at(-1).balanceBudgets : months.at(-1).balance;
+  const words = v => (v < 0 ? `${money(Math.abs(Math.round(v))).replace('−', '')} short` : `${money(Math.round(v))} left`);
+  const day = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const lowMonth = months.findIndex(m => low.d.date >= m.start && low.d.date < m.end);
+  const lastMonth = new Date(months.at(-1).end + 'T00:00:00Z'); lastMonth.setUTCDate(0);
+  return `<section class="fc-year" aria-label="Your year at a glance">
+    <div class="fc-year__lead">
+      <p class="fc-year__eyebrow">By the end of ${esc(lastMonth.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }))}</p>
+      <p class="fc-year__big" ${end < 0 ? 'data-short="true"' : ''}>${esc(words(end))}</p>
+      <p class="fc-year__all">${esc(words(endAll))} once ${second === 'budgets' ? 'budgets are' : 'budgets and buffers are'} spent</p>
+      <button class="fc-year__low" data-act="drill" data-month="${lowMonth}" ${low.v < 0 ? 'data-short="true"' : ''}>
+        <span class="fc-year__eyebrow">Tightest day</span><strong>${esc(words(low.v))}</strong><span>${esc(day(low.d.date))}</span></button>
+      ${ins ? `<div class="fc-year__stmt">${ins.unsorted ? `<button class="fc-year__link" data-act="sort">Sort ${ins.unsorted} ${ins.unsorted === 1 ? 'payment' : 'payments'} from your statement</button>`
+        : `<button class="fc-year__link" data-act="spendingInsights">Unplanned spending: ${esc(money(Math.round(ins.unplanned.monthly)))} a month</button>`}</div>` : ''}
+    </div>
+    <div class="fc-year__scroll"><div class="fc-year__ribbon" style="--n:${n}">
+      <div class="fc-year__landwrap" aria-hidden="true"><svg class="fc-year__land" viewBox="0 0 ${VW} ${H}" preserveAspectRatio="none" aria-hidden="true">
+        <defs><pattern id="yr-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="currentColor" stroke-width="1.4" vector-effect="non-scaling-stroke"/></pattern>
+          <clipPath id="yr-below"><rect x="0" y="${zero.toFixed(1)}" width="${VW}" height="${H}"/></clipPath><clipPath id="yr-above"><rect x="0" y="0" width="${VW}" height="${zero.toFixed(1)}"/></clipPath></defs>
+        <path d="${area}" class="fc-year__fill" clip-path="url(#yr-above)"/>
+        ${min < 0 ? `<path d="${area}" fill="url(#yr-hatch)" class="fc-year__under" clip-path="url(#yr-below)"/>` : ''}
+        ${min < 0 ? `<line x1="0" x2="${VW}" y1="${zero.toFixed(1)}" y2="${zero.toFixed(1)}" class="fc-year__zero" vector-effect="non-scaling-stroke"/>` : ''}
+        <path d="${line}" class="fc-year__line" fill="none" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <span class="fc-year__lowdot" style="left:${(low.x / VW * 100).toFixed(2)}%;top:${(y(low.v) / H * 100).toFixed(2)}%"></span></div>
+      <ol class="fc-year__months">${months.map((m, i) => `<li><button class="fc-year__month" data-act="drill" data-month="${i}" aria-expanded="${!!drillSet?.has(i)}" ${m.balanceBills < 0 ? 'data-short="true"' : ''} ${i === lowMonth ? 'data-low="true"' : ''}
+          aria-label="${esc(m.label)}: ends ${esc(words(m.balanceBills))}. ${drillSet?.has(i) ? 'Close its weeks' : 'Open its weeks'}">
+          <span class="fc-year__m">${esc(m.label.replace(/ \d{4}$/, ''))}${/ \d{4}$/.test(m.label) ? `<small>${esc(m.label.slice(-4))}</small>` : ''}</span>
+          <span class="fc-year__v">${m.balanceBills < 0 ? '−' : ''}${esc(money(Math.abs(Math.round(m.balanceBills))).replace('−', ''))}</span>
+          ${i === lowMonth ? '<span class="fc-year__tight">Tightest</span>' : ''}
+          <span class="fc-year__w">${drillSet?.has(i) ? 'Weeks open' : 'Weeks'}</span></button></li>`).join('')}</ol>
+    </div></div>
+  </section>`;
+}
+
 /** The board's corner: what's in the accounts today, which every column's balance starts from. */
 function accountsCorner(plan) {
   const confirmed = plan.accounts.filter(a => a.status === 'confirmed'), waiting = plan.accounts.filter(a => a.status === 'proposed').length;
@@ -295,12 +351,15 @@ function boardFrame(frame, plan, pos, ctx) {
   const { cls, mobilePeriod = 0, from, expanded, whatIf } = ctx;
   const cycle = boardCycle(frame, plan);
   const opts = { cycle, exclude: whatIf, includeProposed: !!ctx.withProposed };
-  const rows = project(plan, frame.horizon, from, opts);
+  const drillSet = frame.horizon === 'year' ? ctx.drill : null;
+  const rows = project(plan, frame.horizon, from, { ...opts, drill: drillSet });
+  const monthsOnly = drillSet?.size ? project(plan, frame.horizon, from, opts) : rows;
   const days = dailyBalances(plan, rows, opts);
   const detailed = frame.horizon === 'now' || frame.horizon === 'year';
   // Without any accounts the running balance starts at zero, so "short" would just be alarming noise.
   const hasAccounts = plan.accounts.some(a => a.status === 'confirmed');
-  const open = i => frame.showAll || expanded?.has(i);
+  const keyOf = i => rows[i]?.start;
+  const open = i => frame.showAll || expanded?.has(keyOf(i));
   const seg = `<div class="nb-segmented fc-seg" role="radiogroup" aria-label="Zoom">${Object.entries(HORIZONS).map(([k, h]) =>
     `<button role="radio" aria-checked="${k === frame.horizon}" data-act="horizon" data-horizon="${k}">${esc(h.label)}</button>`).join('')}</div>`;
   const strip = frame.horizon === 'now' ? answerStrip(plan, frame, ctx) : '';
@@ -310,9 +369,17 @@ function boardFrame(frame, plan, pos, ctx) {
     const t = p.tiers[tier];
     if (!t) return { html: '<span class="fc-board__none">—</span>', hidden: 0, total: null };
     const shown = !detailed ? [] : open(i) ? t.items : t.items.slice(0, CHIP_LIMIT);
-    return { html: shown.map(it => chipFor(it, { col: i, tier })).join(''), hidden: detailed ? t.items.length - shown.length : 0, total: t.total };
+    const meter = it => {
+      const spent = ctx.spent?.[it.id], item = tier === 'buffer' && spent != null && (i === 0 || (rows[i].week && rows[i].start <= from && from < rows[i].end)) ? plan.items.find(x => x.id === it.id) : null;
+      if (!item) return '';
+      const budget = monthly(item), f = budget ? spent / budget : 1;
+      return `<div class="fc-chip__meter" title="${esc(money(Math.round(spent)))} of ${esc(money(Math.round(budget)))} used this month">
+        <div class="nb-meter" style="--nb-meter:${f.toFixed(3)}" ${f > 1 ? 'data-over="true"' : ''} role="meter" aria-valuenow="${Math.round(f * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(item.name)}: ${esc(money(Math.round(spent)))} of ${esc(money(Math.round(budget)))} used this month"><span class="nb-meter__fill"></span></div>
+        <small>${esc(money(Math.round(spent)))} of ${esc(money(Math.round(budget)))}${f > 1 ? `, ${esc(money(Math.round(spent - budget)))} over` : ''}</small></div>`;
+    };
+    return { html: shown.map(it => chipFor(it, { col: i, tier }) + meter(it)).join(''), hidden: detailed ? t.items.length - shown.length : 0, total: t.total };
   };
-  const moreBtn = (n, i, p) => `<button class="fc-board__more" data-act="expandCol" data-col="${i}" aria-expanded="false" aria-label="Show ${n} more in ${esc(p.label)}">+${n} more</button>`;
+  const moreBtn = (n, i, p) => `<button class="fc-board__more" data-act="expandCol" data-col="${i}" data-key="${esc(keyOf(i))}" aria-expanded="false" aria-label="Show ${n} more in ${esc(p.label)}">+${n} more</button>`;
   const totalBtn = (total, i, tier, p) => `<button class="fc-board__total" data-act="breakdown" data-col="${i}" data-tier="${tier}" aria-label="What makes up ${esc(money(Math.round(total)))} of ${esc(tierById(tier).label)} in ${esc(p.label)}">${esc(money(Math.round(total)))}</button>`;
   const second = secondIncludes(plan), allOf = p => (second === 'budgets' ? p.balanceBudgets : p.balance);
   const extra = p => p.outBudgets + (second === 'all' ? p.outBuffers : 0);
@@ -336,22 +403,29 @@ function boardFrame(frame, plan, pos, ctx) {
           <div class="fc-week__chips">${c.html}${c.hidden ? moreBtn(c.hidden, i, p) : ''}</div>${totalBtn(c.total, i, tier, p)}</div>`;
       }).join('');
       const evs = p.events.map(e => `<span class="fc-chip fc-chip--event"><span class="fc-chip__name">${esc(e.name)}</span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</b></span>`).join('');
-      return `<article class="fc-week" id="w-${esc(frame.id)}-${i}" aria-labelledby="wl-${esc(frame.id)}-${i}" ${i === 0 ? 'data-current="true"' : ''}>
-        <header class="fc-week__head"><span><span class="fc-week__label" id="wl-${esc(frame.id)}-${i}">${esc(p.label)}</span>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</span>${sum(p, i)}${balanceText(p)}</header>
+      return `<article class="fc-week${p.week ? ' fc-week--sub' : ''}" id="w-${esc(frame.id)}-${i}" aria-labelledby="wl-${esc(frame.id)}-${i}" ${i === 0 ? 'data-current="true"' : ''}>
+        <header class="fc-week__head"><span>${p.week && rows[i - 1]?.parent !== p.parent ? `<button class="fc-board__month" data-act="drill" data-month="${p.parent}" aria-expanded="true">${esc(monthsOnly[p.parent].label)}<span aria-hidden="true">×</span></button>` : ''}<span class="fc-week__label" id="wl-${esc(frame.id)}-${i}">${esc(p.label)}</span>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</span>${sum(p, i)}${balanceText(p)}</header>
         ${body || '<p class="fc-small">Nothing in or out.</p>'}
         ${evs ? `<div class="fc-week__row"><span class="fc-week__tier">Coming up</span><div class="fc-week__chips">${evs}</div></div>` : ''}
-        ${expanded?.has(i) && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" aria-expanded="true">Show less</button>` : ''}
+        ${expanded?.has(keyOf(i)) && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" data-key="${esc(keyOf(i))}" aria-expanded="true">Show less</button>` : ''}
       </article>`;
     }).join('');
-    return shell(frame, `${strip}${hasAccounts ? balanceLine(rows, { id: frame.id, height: 72, days, second }) : ''}<div class="fc-agenda">${cards}</div>${empty}`, { pos, extraHead: seg });
+    const mRibbon = frame.horizon === 'year' && hasAccounts && plan.items.some(x => x.status === 'confirmed') ? yearRibbon(plan, monthsOnly, dailyBalances(plan, monthsOnly, opts), { second, drillSet, ins: ctx.ins }) : '';
+    return shell(frame, `${strip}${mRibbon || (hasAccounts ? balanceLine(rows, { id: frame.id, height: 72, days, second }) : '')}<div class="fc-agenda">${cards}</div>${empty}`, { pos, extraHead: seg });
   }
 
   // ---- table: tier rows × period columns ----
-  const colClass = i => (expanded?.has(i) && !frame.showAll ? ' is-expanded' : '');
+  const colClass = i => (expanded?.has(keyOf(i)) && !frame.showAll ? ' is-expanded' : '') + (rows[i].week ? ' is-week' : '') + (rows[i].week && rows[i - 1]?.parent !== rows[i].parent ? ' is-week-first' : '') + (rows[i].week && rows[i + 1]?.parent !== rows[i].parent ? ' is-week-last' : '');
+  const canDrill = frame.horizon === 'year' && !cycle;
+  const label = (p, i) => {
+    if (p.week) return `${rows[i - 1]?.parent !== p.parent ? `<button class="fc-board__month" data-act="drill" data-month="${p.parent}" aria-expanded="true" title="Close the weeks">${esc(monthsOnly[p.parent].label)}<span aria-hidden="true">×</span></button>` : '<span class="fc-board__month fc-board__month--ghost" aria-hidden="true"></span>'}<span class="fc-board__label">${esc(p.label)}</span>`;
+    return canDrill ? `<button class="fc-board__label fc-board__label--drill" data-act="drill" data-month="${p.index ?? i}" aria-expanded="false" title="Open into weeks">${esc(p.label)}<span class="fc-board__chev" aria-hidden="true">›</span></button>`
+      : `<span class="fc-board__label">${esc(p.label)}</span>`;
+  };
   const head = (p, i) => `<div class="fc-board__head${colClass(i)}${i === 0 ? ' is-current' : ''}" role="columnheader">
-      <span class="fc-board__label">${esc(p.label)}</span>${p.sub ? `<span class="fc-board__sub">${esc(p.sub)}</span>` : ''}
+      ${label(p, i)}${p.sub ? `<span class="fc-board__sub">${esc(p.sub)}</span>` : ''}
       ${sum(p, i)}${balanceText(p)}
-      ${expanded?.has(i) && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" aria-expanded="true">Show less</button>` : ''}
+      ${expanded?.has(keyOf(i)) && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" data-key="${esc(keyOf(i))}" aria-expanded="true">Show less</button>` : ''}
     </div>`;
   const cell = (p, i, tier, r) => {
     const c = cellChips(p, i, tier);
@@ -359,7 +433,9 @@ function boardFrame(frame, plan, pos, ctx) {
       ${c.html}${c.hidden ? moreBtn(c.hidden, i, p) : ''}${c.total != null ? totalBtn(c.total, i, tier, p) : ''}</div>`;
   };
   const eventCell = (p, i) => `<div class="fc-board__cell${colClass(i)}" role="cell" data-r="${TIER_ROWS.length}" data-c="${i}" tabindex="-1">${p.events.map(e => `<span class="fc-chip fc-chip--event"><span class="fc-chip__name">${esc(e.name)}</span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</b></span>`).join('') || '<span class="fc-board__none">—</span>'}</div>`;
-  const grid = `${strip}
+  const showYear = frame.horizon === 'year' && hasAccounts && plan.items.some(x => x.status === 'confirmed');
+  const ribbon = showYear ? yearRibbon(plan, monthsOnly, dailyBalances(plan, monthsOnly, opts), { second, drillSet, ins: ctx.ins }) : '';
+  const grid = `${strip}${ribbon}
     <div class="fc-board__scroll"><div class="fc-board" role="table" aria-label="${esc(frameTitle(frame))}" style="grid-template-columns:${BOARD_GUTTER_W}px repeat(${rows.length}, minmax(${BOARD_COL_W}px, 1fr))">
       <div class="fc-board__corner" role="columnheader">${accountsCorner(plan)}</div>${rows.map(head).join('')}
       ${hasAccounts ? `<div class="fc-board__gutter fc-board__gutter--balance" role="rowheader"><span>Balance</span></div><div class="fc-board__balance" role="cell">${balanceLine(rows, { id: frame.id, days, second })}</div>` : ''}
@@ -376,7 +452,7 @@ export function frame(frameObj, plan, pos, ctx) {
     case 'note': case 'sticky': return noteFrame(frameObj, plan, pos, ctx);
     case 'events': return eventsFrame(frameObj, plan, pos);
     case 'runway': return runwayFrame(frameObj, plan, pos);
-    case 'board': return boardFrame(frameObj, plan, pos, { ...ctx, expanded: ctx.expanded?.[frameObj.id] });
+    case 'board': return boardFrame(frameObj, plan, pos, { ...ctx, expanded: ctx.expanded?.[frameObj.id], drill: ctx.drill?.[frameObj.id] });
     default: return '';
   }
 }

@@ -55,6 +55,12 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
     - bills with no date (spread evenly, shown with a dotted underline)
     - one-offs with no date (not counted)
     - no everyday spending planned
+- **See your year:** on Months, a ribbon shows where you'll be in 12 months, the tightest day on the way, and each month's closing balance over a day-by-day landscape. Tap a month (its tile or its column) to open it into its weeks in place.
+- **Sort your spending:** after importing a statement, each transaction is a bill, a budget, unplanned, money in, or not spending (a transfer).
+  - Most are sorted automatically. The rest come one card at a time, biggest first, with number keys on desktop.
+  - Each choice teaches the payee, so its other transactions are sorted too.
+  - **What your spending says** turns the results into one-tap plan fixes: real budget costs, unplanned spending, bills that changed.
+  - Budgets show this month's use as a meter.
 - **Import a bank statement** (*Add* or *File → Import a bank statement…*, or drop the file on the page): a CSV or OFX/QFX download from your bank's website.
   - It's read in the browser, nothing is uploaded, and only the payments you tick are kept.
   - It finds regular payments and income, guesses each one's row and next date, and turns supermarket and fuel spending into weekly budgets.
@@ -97,11 +103,14 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
 | `src/render.js` | HTML for frames and cards (every value escaped) |
 | `src/app.js` | State, saving, menus, dialogs, import and export |
 | `src/assistant.js` | The message people send to their AI assistant |
+| `src/spending.js` | Sorts transactions into bills, budgets and unplanned spending; insights |
 | `src/statement.js` | Reads bank statements (CSV, OFX) and finds regular payments |
 | `src/theme.js` | Builds light and dark palettes from one accent colour, with contrast checks |
 | `ds/` | A copy of the [nbinding design system](https://nbinding.github.io/nbinding-design-system/) (Stead look) |
 | `samples/` | Example plans: Sam (separating), Alex (bereaved), Jo (new single parent) |
 | `docs/FORMAT.md` | The plan and suggestion JSON formats |
+| `docs/DESIGN-NOTES.md` | Design notes for Import, Sort, See your year |
+| `docs/DESIGN-SYSTEM-CHANGES.md` | Design system additions to upstream (`nb-meter`, `nb-key`) |
 | `docs/UX-PLAN.md` | UX change plan: rebuilding the product around the 13-week view |
 
 ## Hosting on GitHub Pages
