@@ -848,7 +848,10 @@ body[data-cls="mobile"] .fc-week .fc-chip__name { white-space: normal; overflow-
 .fc-agenda__past[open] > summary::after { content: '−'; }
 .fc-agenda__past small { font-weight: 400; color: var(--nb-muted); }
 .fc-agenda__past .fc-agenda { padding-top: 0; }
-[data-dir][hidden] { display: none !important; }
+[data-dir][hidden], [data-when][hidden] { display: none !important; }
+.fc-also { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0; padding-top: 12px; border-top: 1px solid var(--nb-line); font-size: var(--nb-text-sm); color: var(--nb-muted); }
+.fc-also .nb-text-button { font-size: inherit; min-height: 0; }
+#ahnote:empty { display: none; }
 
 /* Paste transactions: a plain box for comma-separated rows, with a live read-back of what we understood. */
 .fc-paste { display: grid; gap: 6px; }
