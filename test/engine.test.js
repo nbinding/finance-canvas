@@ -272,3 +272,76 @@ test('a month opens into its weeks in place, and balances still run across', () 
   assert.equal(weekLabel('2026-12-29', '2027-01-04'), '29 Dec – 4 Jan');
   assert.equal(drill([{ start: '2026-12-12', end: '2027-01-01' }], new Set([0]))[0].start, '2026-12-12', 'starts today, not last Monday');
 });
+
+import { netWorth, budgetLeft, pastWeeks } from '../src/engine.js';
+
+test('net worth: everything you have minus everything you owe; only everyday money and savings are spendable', () => {
+  const p = plan({ accounts: [
+    { type: 'current', balance: 1200, status: 'confirmed' }, { type: 'savings', balance: 3000, status: 'confirmed' },
+    { type: 'pension', balance: 40000, status: 'confirmed' }, { type: 'property', balance: 250000, status: 'confirmed' },
+    { type: 'mortgage', balance: 180000, status: 'confirmed' }, { type: 'credit', balance: 600, limit: 2000, status: 'confirmed' },
+  ] });
+  const w = netWorth(p);
+  assert.equal(w.have, 294200); assert.equal(w.owe, 180600); assert.equal(w.total, 113600); assert.equal(w.creditAvailable, 1400);
+  assert.equal(liquid(p), 4200, 'pensions, property and debts are not money to spend');
+});
+
+test('a balance typed in for a past day becomes the starting point, rolled forward', () => {
+  const p = plan({
+    accounts: [{ type: 'current', balance: 2000, status: 'confirmed', asOf: '2026-11-20' }],
+    items: [item({ id: 'rent', amount: 900, nextDate: '2026-12-01' })],
+    checkpoints: [{ date: '2026-11-29', amount: 1500 }],
+  });
+  const bt = balanceToday(p, '2026-12-05');
+  assert.equal(bt.base, 1500);
+  assert.equal(bt.amount, 600, 'from 1,500 on the 29th, rent on the 1st has gone');
+  assert.equal(project(p, 'now', '2026-12-05')[0].opening, 600);
+});
+
+test('past weeks use the statement where it covers them and meet today exactly', () => {
+  const p = plan({
+    accounts: [{ type: 'current', balance: 1000, status: 'confirmed', asOf: '2026-12-05' }],
+    items: [item({ id: 'rent', name: 'Rent', amount: 900, nextDate: '2026-12-01' }), item({ id: 'food', name: 'Food', amount: 70, frequency: 'weekly', tier: 'buffer', nextDate: '2026-11-07' })],
+    transactions: [
+      { id: 'a', date: '2026-11-23', description: 'RENT', amount: -900, sort: { kind: 'bill', itemId: 'rent' } },
+      { id: 'b', date: '2026-11-25', description: 'COSTA', amount: -4.5, sort: { kind: 'unplanned' } },
+      { id: 'c', date: '2026-11-26', description: 'TO SAVINGS', amount: -100, sort: { kind: 'skip' } },
+    ],
+    checkpoints: [{ date: '2026-11-22', amount: 1700 }],
+  });
+  assert.deepEqual(pastWeeks('2026-12-05', 2).map(w => w.label), ['16–22 Nov', '23–29 Nov', 'Earlier this week']);
+  const rows = project(p, 'now', '2026-12-05', { pastWeeks: 2 });
+  const w = rows.find(r => r.label === '23–29 Nov');
+  assert.equal(w.past, true); assert.equal(w.actual, true);
+  assert.equal(w.out, 974.5, 'rent and Costa from the statement (not the transfer), plus the food shop on the 28th, after the statement ends');
+  assert.equal(w.estimated, true);
+  assert.deepEqual(w.tiers.must.items.map(i => [i.name, i.amount, i.actual]), [['Rent', 900, true]]);
+  assert.deepEqual(w.tiers.buffer.items.map(i => [i.name, !!i.actual]).sort(), [['Food', false], ['Unplanned', true]]);
+  const first = rows.find(r => !r.past);
+  assert.equal(rows[rows.indexOf(first) - 1].balance, first.opening, 'the last past period ends where today starts');
+  const cpWeek = rows.find(r => r.label === '16–22 Nov');
+  assert.equal(cpWeek.checkpoint.amount, 1700, 'the typed-in balance is shown on its week');
+  assert.equal(typeof cpWeek.gap, 'number');
+});
+
+test('budget already spent this month comes off the rest of the month', () => {
+  const p = plan({
+    accounts: [{ type: 'current', balance: 1000, status: 'confirmed', asOf: '2026-12-12' }],
+    items: [item({ id: 'food', name: 'Food', amount: 400, frequency: 'monthly', tier: 'buffer' })],
+    transactions: [{ id: 'a', date: '2026-12-03', description: 'TESCO', amount: -300, sort: { kind: 'budget', itemId: 'food' } }],
+  });
+  const l = budgetLeft(p, '2026-12-12');
+  assert.equal(l.get('food').spent, 300);
+  const dec = project(p, 'year', '2026-12-12')[0];
+  assert.ok(Math.abs(dec.outBuffers + dec.outBudgets - 100) < 0.5, `only £100 of the £400 is left to spend in December (got ${dec.outBudgets + dec.outBuffers})`);
+  const jan = project(p, 'year', '2026-12-12')[1];
+  assert.ok(Math.abs(jan.outBudgets + jan.outBuffers - 400) < 15, 'January is the full budget');
+});
+
+test('past weeks work with bills that have no date', () => {
+  const p = plan({ accounts: [{ type: 'current', balance: 500, status: 'confirmed' }], items: [item({ id: 'ct', name: 'Council tax', amount: 150 })] });
+  const past = project(p, 'now', '2026-12-12', { pastWeeks: 2 }).filter(r => r.past);
+  const chip = past[0].tiers.must.items[0];
+  assert.equal(chip.spread, true);
+  assert.deepEqual(chip.months, ['2026-11']);
+});

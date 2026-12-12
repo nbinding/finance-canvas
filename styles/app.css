@@ -427,7 +427,6 @@ select.fc-cell { cursor: pointer; }
   .fc-pay__row > :nth-child(7) { grid-area: next; } .fc-pay__row > :nth-child(8) { grid-area: del; }
   .fc-pay__row > :nth-child(6)::before { content: 'a month'; order: 2; margin-left: 4px; font-size: var(--nb-text-xs); }
 }
-}
 
 /* Check the numbers */
 .fc-checkline { display: flex; align-items: center; gap: 10px; width: calc(100% - 28px); margin: 0 14px 12px; padding: 8px 12px; border: 0; border-radius: var(--nb-radius-md); background: none; box-shadow: inset 0 0 0 1px var(--nb-line); color: var(--nb-muted); font-size: var(--nb-text-sm); text-align: start; }
@@ -663,7 +662,7 @@ body[data-preview="mobile"] :is(.fc-toolbar, .fc-dock) { left: 50%; right: auto;
 .fc-year__low:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
 .fc-year__low[data-short="true"] { box-shadow: inset 4px 0 0 var(--nb-ink); }
 .fc-year__stmt { margin-top: 6px; }
-.fc-year__link { padding: 4px 0; border: 0; background: none; color: var(--nb-ink); font: inherit; font-size: var(--nb-text-sm); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
+.fc-year__link { align-self: flex-start; text-align: start; padding: 4px 0; border: 0; background: none; color: var(--nb-ink); font: inherit; font-size: var(--nb-text-sm); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
 .fc-year__scroll { min-width: 0; }
 .fc-year__ribbon { position: relative; min-height: 176px; border-radius: var(--nb-radius-lg); background: color-mix(in srgb, var(--nb-panel) 55%, transparent); overflow: hidden; }
 .fc-year__landwrap { position: absolute; left: 0; right: 0; bottom: 0; height: 58%; pointer-events: none; }
@@ -791,3 +790,58 @@ body[data-cls="tablet"] .fc-exit-short { display: inline; }
   .fc-sort__choice[data-quiet="true"] { flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 4px; }
   .fc-sort__choice[data-quiet="true"] .nb-key { display: none; }
 }
+
+/* ======================================================================================================
+   Past weeks, corrections and adding to a week
+   ====================================================================================================== */
+.fc-board__head.is-past, .fc-board__cell.is-past { background: repeating-linear-gradient(-45deg, transparent 0 9px, color-mix(in srgb, var(--nb-line) 45%, transparent) 9px 10px); }
+.fc-board__head.is-past .fc-board__label { color: var(--nb-muted); }
+.fc-board__pasttag { align-self: flex-start; padding: 0 6px; border-radius: var(--nb-radius-pill); box-shadow: inset 0 0 0 1px var(--nb-line); font-size: 10.5px; font-weight: 600; color: var(--nb-muted); }
+.fc-board__yours { font-size: var(--nb-text-xs); font-weight: 600; }
+.fc-board__fix { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--nb-ink); font: inherit; font-size: var(--nb-text-xs); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+/* The + in each cell: quiet until you're near it; always there on touch. */
+.fc-board__cell { position: relative; }
+.fc-board__plus { position: absolute; left: 6px; bottom: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--nb-surface); box-shadow: inset 0 0 0 1.25px var(--nb-line); color: var(--nb-muted); opacity: 0; transition: opacity .12s ease; cursor: pointer; }
+.fc-board__plus svg { width: 14px; height: 14px; }
+.fc-board__cell:hover .fc-board__plus, .fc-board__plus:focus-visible { opacity: 1; }
+.fc-board__plus:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); color: var(--nb-ink); }
+@media (hover: none) { .fc-board__plus { opacity: .7; } }
+.fc-chip[data-actual="true"] { background: none; box-shadow: inset 0 0 0 1px var(--nb-line); }
+.fc-week--past { background: none; box-shadow: inset 0 0 0 1px var(--nb-line); }
+.fc-week__add { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 10px; border: 0; border-radius: var(--nb-radius-pill); background: none; box-shadow: inset 0 0 0 1px var(--nb-line); color: var(--nb-ink); font-size: var(--nb-text-sm); }
+.fc-week__add svg { width: 16px; height: 16px; }
+
+/* Transactions behind a chip */
+.fc-txlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.fc-txlist li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(130px, auto) 40px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--nb-line); }
+.fc-txlist span { display: flex; flex-direction: column; min-width: 0; }
+.fc-txlist small { color: var(--nb-muted); font-size: var(--nb-text-xs); overflow-wrap: anywhere; }
+.fc-txlist b { font-variant-numeric: tabular-nums; }
+.fc-txlist .nb-select { min-height: 40px; padding: 4px 10px; font-size: var(--nb-text-sm); }
+@media (max-width: 560px) { .fc-txlist li { grid-template-columns: minmax(0, 1fr) auto; } .fc-txlist .nb-select { grid-column: 1; } }
+
+/* Net worth */
+.fc-networth { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.fc-networth > div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--nb-radius-md); background: var(--nb-panel); }
+.fc-networth strong { font-family: var(--nb-font-display); font-weight: var(--nb-weight-heading); font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.fc-networth strong[data-short="true"]::before { content: ''; display: inline-block; width: .4em; height: .4em; margin-right: .3em; border-radius: 50%; box-shadow: inset 0 0 0 .08em var(--nb-ink); vertical-align: .15em; }
+.fc-networth small { color: var(--nb-muted); font-size: var(--nb-text-xs); line-height: 1.4; }
+.fc-acctgroup .fc-subhead { display: flex; justify-content: space-between; }
+.fc-acctgroup .fc-subhead span { letter-spacing: 0; text-transform: none; font-size: var(--nb-text-sm); color: var(--nb-ink); font-variant-numeric: tabular-nums; }
+.fc-account__bal { display: flex; flex-direction: column; align-items: flex-end; }
+.fc-account__bal small { font-weight: 400; font-size: var(--nb-text-xs); color: var(--nb-muted); }
+
+/* Polish */
+.fc-board__head.is-week-first, .fc-board__cell.is-week-first { border-inline-start: 1.5px solid var(--nb-muted) !important; }
+.fc-board__head.is-week-last, .fc-board__cell.is-week-last { border-inline-end: 1.5px solid var(--nb-muted); }
+body[data-cls="mobile"] .fc-year__ribbon, body[data-cls="mobile"] .fc-year__months { min-height: 132px; }
+body[data-cls="mobile"] .fc-year__landwrap { height: 48%; }
+body[data-cls="mobile"] .fc-week .fc-chip__name { white-space: normal; overflow-wrap: anywhere; }
+
+.fc-agenda__past { margin: 10px 12px 0; border-radius: var(--nb-radius-md); box-shadow: inset 0 0 0 1px var(--nb-line); }
+.fc-agenda__past > summary { display: flex; align-items: baseline; gap: 8px; min-height: 48px; padding: 12px 14px; cursor: pointer; font-weight: 600; list-style: none; }
+.fc-agenda__past > summary::-webkit-details-marker { display: none; }
+.fc-agenda__past > summary::after { content: '+'; margin-left: auto; color: var(--nb-muted); }
+.fc-agenda__past[open] > summary::after { content: '−'; }
+.fc-agenda__past small { font-weight: 400; color: var(--nb-muted); }
+.fc-agenda__past .fc-agenda { padding-top: 0; }

@@ -55,6 +55,12 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
     - bills with no date (spread evenly, shown with a dotted underline)
     - one-offs with no date (not counted)
     - no everyday spending planned
+- **Past weeks, corrected:** Weeks shows the last few weeks before this one. They use the statement's real transactions where it covers them, and the estimate elsewhere.
+  - **Correct it** sets a week's real closing balance. Everything after it runs from that, and where a newer balance disagrees, the difference shows as more or less than expected.
+- **Add to any week:** the **+** in each cell adds a transaction (past) or a one-off payment (future) to that row and week.
+- **Payments in flux:** a payment's menu can set this one's actual amount, or **Change for a while…** (for example sick pay instead of salary between two dates).
+- **Net worth:** accounts include investments, pensions, property, credit lines (with limits), loans and mortgages. The accounts panel shows net worth, what's spendable now and credit available.
+- **Budgets already spent this month** come off the rest of the month's estimate.
 - **See your year:** on Months, a ribbon shows where you'll be in 12 months, the tightest day on the way, and each month's closing balance over a day-by-day landscape. Tap a month (its tile or its column) to open it into its weeks in place.
 - **Sort your spending:** after importing a statement, each transaction is a bill, a budget, unplanned, money in, or not spending (a transfer).
   - Most are sorted automatically. The rest come one card at a time, biggest first, with number keys on desktop.

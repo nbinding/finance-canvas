@@ -94,19 +94,34 @@ export function amountIn(item, start, end) {
  * taking off the whole debt as well would count it twice. A card can opt in with `countOwed` (e.g. a statement
  * balance that's due before any planned repayment).
  */
+const DEBTS = ['credit', 'loan', 'mortgage'], SPENDABLE = ['current', 'savings', 'cash'];
+
+/**
+ * Net worth: everything you have (everyday money, savings, investments, pensions, property) minus everything you owe
+ * (cards and credit lines, loans, mortgages). Confirmed accounts only.
+ */
+export function netWorth(plan) {
+  const groups = { everyday: 0, saving: 0, pension: 0, property: 0, debt: 0 };
+  const groupOf = t => (t === 'current' || t === 'cash' ? 'everyday' : t === 'savings' || t === 'investment' ? 'saving' : t === 'pension' ? 'pension' : t === 'property' ? 'property' : 'debt');
+  for (const a of (plan.accounts || []).filter(a => counts(a))) groups[groupOf(a.type)] += a.balance;
+  const have = groups.everyday + groups.saving + groups.pension + groups.property;
+  const available = (plan.accounts || []).filter(a => counts(a) && a.type === 'credit' && a.limit).reduce((s, a) => s + Math.max(0, a.limit - a.balance), 0);
+  return { groups: Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, round(v)])), have: round(have), owe: round(groups.debt), total: round(have - groups.debt), creditAvailable: round(available) };
+}
+
 export function liquid(plan, { includeProposed = false } = {}) {
   let total = 0;
   for (const a of plan.accounts || []) {
     if (!counts(a, { includeProposed })) continue;
-    if (a.type === 'credit' || a.type === 'loan') { if (a.countOwed) total -= a.balance; }
-    else if (a.liquid !== false) total += a.balance;
+    if (DEBTS.includes(a.type)) { if (a.countOwed) total -= a.balance; }
+    else if (SPENDABLE.includes(a.type) && a.liquid !== false) total += a.balance;
   }
   return round(total);
 }
 
 /** What's owed on cards and loans (shown alongside, not taken off the money available). */
 export function owed(plan) {
-  return round((plan.accounts || []).filter(a => counts(a) && (a.type === 'credit' || a.type === 'loan')).reduce((s, a) => s + a.balance, 0));
+  return round((plan.accounts || []).filter(a => counts(a) && DEBTS.includes(a.type)).reduce((s, a) => s + a.balance, 0));
 }
 
 export function monthlyTotals(plan, { includeProposed = false } = {}) {
@@ -256,7 +271,17 @@ export function spreadAmount(plan, item, start, end) {
  * Recurring amounts rise with inflation from the second year on.
  */
 export function project(plan, horizon, from = today(), opts = {}) {
-  return projectPeriods(plan, drill(periods(horizon, from, opts.cycle), opts.drill, from), from, opts);
+  let ps = drill(periods(horizon, from, opts.cycle), opts.drill, from);
+  if (horizon === 'now' && opts.pastWeeks) ps = [...pastWeeks(from, opts.pastWeeks), ...ps];
+  return projectPeriods(plan, ps, from, opts);
+}
+
+/** The last `n` weeks before today, Monday to Sunday, plus 'earlier this week' if today isn't a Monday. */
+export function pastWeeks(from, n) {
+  const ws = startOfWeek(from), out = [];
+  for (let i = n; i >= 1; i--) { const start = addDays(ws, -7 * i); out.push({ start, end: addDays(start, 7), label: weekLabel(start, addDays(start, 6)), past: true }); }
+  if (ws < from) out.push({ start: ws, end: from, label: daysBetween(ws, from) === 1 ? 'Yesterday' : 'Earlier this week', sub: weekLabel(ws, addDays(from, -1)), past: true });
+  return out;
 }
 
 /**
@@ -287,16 +312,57 @@ export function weekLabel(a, b) {
   return mon(da) === mon(db) ? `${day(da)}–${day(db)} ${mon(db)}` : `${day(da)} ${mon(da)} – ${day(db)} ${mon(db)}`;
 }
 
+// ---------- actuals (from a statement) and balances you've typed in ----------
+/** The dates the statement covers: [from, to] or null. */
+export function coverage(plan) {
+  const d = (plan.transactions || []).map(t => t.date).sort();
+  return d.length ? { from: d[0], to: d.at(-1) } : null;
+}
+/** Transactions that moved money (not transfers between your own accounts) in [s, e). */
+/** The part of [s, e) a statement covering cov.from..cov.to includes, as [start, end), or [null, null]. */
+export function covered(cov, s, e) {
+  if (!cov) return [null, null];
+  const a = cov.from > s ? cov.from : s, b = addDays(cov.to, 1) < e ? addDays(cov.to, 1) : e;
+  return a < b ? [a, b] : [null, null];
+}
+const actualIn = (plan, s, e) => (plan.transactions || []).filter(t => t.date >= s && t.date < e && t.sort?.kind !== 'skip');
+
+/**
+ * Budgets this month: what's already been spent (from sorted statement transactions) is taken off what's still to come,
+ * so the rest of the month only plans the budget that's left. Returns itemId -> factor for planned budget spending
+ * between `from` and the end of the month (1 = as planned, 0 = nothing left).
+ */
+export function budgetLeft(plan, from) {
+  const out = new Map(), ms = startOfMonth(from), me = addMonths(ms, 1);
+  for (const item of (plan.items || []).filter(i => i.tier === 'buffer' && counts(i))) {
+    const spent = (plan.transactions || []).filter(t => t.date >= ms && t.date < from && t.amount < 0 && t.sort?.kind === 'budget' && t.sort.itemId === item.id).reduce((s, t) => s - t.amount, 0);
+    if (!spent) continue;
+    const list = payments(plan, item, from, me);
+    const rest = list ? list.filter(pm => !settled(pm.status)).reduce((s, pm) => s + pm.amount, 0) : spreadAmount(plan, item, from, me);
+    if (rest > 0) out.set(item.id, { factor: Math.max(0, monthly(item) - spent) / rest, until: me, spent: round(spent) });
+  }
+  return out;
+}
+const leftFactor = (left, item, date, from) => { const l = left.get(item.id); return l && date >= from && date < l.until ? l.factor : 1; };
+
+/** A balance you've typed in for the end of a day: [{ date, amount }]. The latest one before `from`. */
+const latestCheckpoint = (plan, from) => (plan.checkpoints || []).filter(c => c.date < from).sort((a, b) => a.date.localeCompare(b.date)).at(-1) || null;
+
 /** Project the plan over any list of periods (see project()). */
 export function projectPeriods(plan, ps, from = today(), { exclude = null, includeProposed = false } = {}) {
   const inflation = plan.settings?.inflation ?? 0.025;
   // Three running balances: everything (balance), bills only (the true balance) and bills + budgets.
   let balance = balanceToday(plan, from, { exclude, includeProposed }).amount, balanceBills = balance, balanceBudgets = balance;
+  const left = budgetLeft(plan, from);
+  const past = ps.filter(p => p.past), future = ps.filter(p => !p.past);
+  const pastRows = past.length ? pastPeriods(plan, past, from, balance, { exclude, includeProposed }) : [];
+  ps = future;
+  if (!ps.length) return pastRows;
   const short = ps.every(p => daysBetween(p.start, p.end) <= 92);
   const items = (plan.items || []).filter(i => counts(i, { includeProposed }) && !exclude?.has(i.id));
   const events = (plan.events || []).filter(e => e.status === 'confirmed');
   const pays = new Map(short ? items.map(i => [i, payments(plan, i, ps[0].start, ps.at(-1).end)]) : []);
-  return ps.map(p => {
+  const rows = ps.map(p => {
     const years = Math.max(0, Math.floor(monthsBetween(from, p.start) / 12));
     const factor = Math.pow(1 + inflation, years);
     const tiers = {};
@@ -308,9 +374,13 @@ export function projectPeriods(plan, ps, from = today(), { exclude = null, inclu
       if (list) {
         here = list.filter(pm => pm.date >= p.start && pm.date < p.end);
         if (!here.length) continue;
-        amt = here.filter(pm => !settled(pm.status)).reduce((s, pm) => s + pm.amount, 0) * (item.frequency === 'once' ? 1 : factor);
+        amt = here.filter(pm => !settled(pm.status)).reduce((s, pm) => s + pm.amount * leftFactor(left, item, pm.date, from), 0) * (item.frequency === 'once' ? 1 : factor);
+      } else if (item.frequency === 'once') {
+        amt = amountIn(item, p.start, p.end);
+        if (amt <= 0) continue;
       } else {
-        amt = (item.frequency === 'once' ? amountIn(item, p.start, p.end) : spreadAmount(plan, item, p.start, p.end) * factor);
+        const l = left.get(item.id), cut = l && p.start < l.until ? [l.until, p.end].sort()[0] : p.start;
+        amt = (spreadAmount(plan, item, p.start, cut) * (l ? l.factor : 1) + spreadAmount(plan, item, cut, p.end)) * factor;
         if (amt <= 0 && !(item.frequency !== 'once' && amountIn(item, p.start, p.end) > 0)) continue;
       }
       (tiers[item.tier] ||= { total: 0, items: [] });
@@ -332,9 +402,74 @@ export function projectPeriods(plan, ps, from = today(), { exclude = null, inclu
     balance = round(balance + net);
     balanceBills = round(balanceBills + moneyIn - outBy.bills);
     balanceBudgets = round(balanceBudgets + moneyIn - outBy.bills - outBy.budgets);
-    return { ...p, opening, openingBills, openingBudgets, tiers, events: evs.map(e => ({ id: e.id, name: e.name, amount: e.amount, direction: e.direction, date: e.date })),
+    return { ...p, opening, openingBills, openingBudgets, tiers, budgetLeft: left, events: evs.map(e => ({ id: e.id, name: e.name, amount: e.amount, direction: e.direction, date: e.date })),
       in: round(moneyIn), out: round(moneyOut), outBills: round(outBy.bills), outBudgets: round(outBy.budgets), outBuffers: round(outBy.buffers), net, balance, balanceBills, balanceBudgets };
   });
+  return pastRows.length ? [...pastRows, ...rows] : rows;
+}
+
+/**
+ * Past periods. Where the statement covers them, what really happened (sorted into rows: a bill shows in its item's row,
+ * budgets and unplanned spending in Budgets & buffers, money in as money in); otherwise the plan's estimate.
+ * Balances are worked back from today's balance, so the past always meets the present. A balance you typed in for the
+ * end of a week is shown as yours, with anything the payments don't explain as 'not accounted for'.
+ */
+function pastPeriods(plan, ps, from, todayBalance, { exclude, includeProposed }) {
+  const cov = coverage(plan);
+  const items = new Map((plan.items || []).map(i => [i.id, i]));
+  const planned = (plan.items || []).filter(i => counts(i, { includeProposed }) && !exclude?.has(i.id));
+  const rows = ps.map(p => {
+    const tiers = {}, push = (tier, chip) => { const t = (tiers[tier] ||= { total: 0, items: [] }); t.total += chip.amount; const same = t.items.find(c => c.id === chip.id); if (same) { same.amount = round(same.amount + chip.amount); same.count++; same.dates.push(...chip.dates); } else t.items.push({ ...chip, count: 1 }); };
+    let moneyIn = 0, moneyOut = 0;
+    // The part of this period the statement covers (if any) uses what really happened; the rest, the plan.
+    const [cs, ce] = covered(cov, p.start, p.end);
+    const actual = cs ? actualIn(plan, cs, ce) : [];
+    for (const t of actual) {
+      const item = items.get(t.sort?.itemId), kind = t.sort?.kind;
+      const tier = t.amount > 0 ? 'income' : kind === 'bill' && item ? item.tier : 'buffer';
+      const id = t.amount > 0 ? (item ? item.id : 'tx:in') : kind === 'bill' && item ? item.id : kind === 'budget' && item ? item.id : kind ? 'tx:unplanned' : 'tx:unsorted';
+      const name = item && kind !== 'unplanned' ? item.name : t.amount > 0 ? 'Other money in' : kind === 'unplanned' ? 'Unplanned' : 'Not sorted yet';
+      push(tier, { id, name, amount: Math.abs(t.amount), dates: [t.date], payments: [], actual: true, txIds: [t.id] });
+      if (t.amount > 0) moneyIn += t.amount; else moneyOut -= t.amount;
+    }
+    // Days in this period the statement doesn't cover: the plan's estimate.
+    const gaps = (cs ? [[p.start, cs], [ce, p.end]] : [[p.start, p.end]]).filter(([s, e]) => s < e);
+    for (const [s, e] of gaps) {
+      for (const item of planned) {
+        const list = payments(plan, item, s, e);
+        const amt = list ? list.filter(pm => !settled(pm.status)).reduce((a, pm) => a + pm.amount, 0) : item.frequency === 'once' ? amountIn(item, s, e) : spreadAmount(plan, item, s, e);
+        if (amt <= 0.005) continue;
+        const spread = !list && item.frequency !== 'once', months = spread ? [...new Set([s.slice(0, 7), addDays(e, -1).slice(0, 7)])] : [];
+        push(item.tier, { id: item.id, name: item.name, amount: round(amt), dates: (list || []).map(pm => pm.date), payments: list || [], estimate: true, spread, months, paidMonths: spread && months.every(m => settled(plan.overrides?.[item.id]?.[m]?.status)) });
+        if (isOut(item)) moneyOut += amt; else moneyIn += amt;
+      }
+      for (const ev of (plan.events || []).filter(x => x.status === 'confirmed' && x.date >= s && x.date < e)) { push(ev.direction === 'in' ? 'income' : 'must', { id: 'ev:' + ev.id, name: ev.name, amount: ev.amount, dates: [ev.date], payments: [] }); if (ev.direction === 'in') moneyIn += ev.amount; else moneyOut += ev.amount; }
+    }
+    for (const t of Object.values(tiers)) { t.total = round(t.total); t.items.sort((a, b) => b.amount - a.amount); }
+    return { ...p, tiers, events: [], in: round(moneyIn), out: round(moneyOut), outBills: round(moneyOut), outBudgets: 0, outBuffers: 0, net: round(moneyIn - moneyOut), actual: actual.length > 0, estimated: gaps.length > 0 };
+  });
+  // Work back from today, so the last past week always meets the present.
+  let closing = todayBalance;
+  const back = [];
+  for (let i = rows.length - 1; i >= 0; i--) { back[i] = round(closing); closing -= rows[i].net; }
+  // Then run forward from any balance you typed in, until the next thing the plan knows (a newer account balance or a
+  // later correction). Where they disagree, that week shows how much isn't accounted for since your balance.
+  const cash = (plan.accounts || []).filter(a => counts(a) && SPENDABLE.includes(a.type) && a.liquid !== false && a.asOf);
+  const asOf = cash.map(a => a.asOf).sort().at(-1);
+  let fwd = null, since = null;
+  rows.forEach((r, i) => {
+    const opening = i === 0 ? round(back[0] - r.net) : rows[i - 1].balance;
+    const cp = (plan.checkpoints || []).filter(c => c.date >= r.start && c.date < r.end).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+    const computed = round((fwd ?? opening) + r.net);
+    let balance;
+    if (cp) { balance = cp.amount; r.checkpoint = cp; r.gap = round(cp.amount - computed); fwd = cp.amount; since = cp.date; }
+    else if (fwd != null && (asOf && asOf >= r.start && asOf < r.end || i === rows.length - 1)) { balance = back[i]; r.gap = round(back[i] - computed); r.gapSince = since; fwd = null; }
+    else if (fwd != null) { balance = computed; fwd = computed; }
+    else balance = back[i];
+    r.opening = r.openingBills = r.openingBudgets = round(i === 0 ? opening : rows[i - 1].balance);
+    r.balance = r.balanceBills = r.balanceBudgets = round(balance);
+  });
+  return rows;
 }
 
 /**
@@ -342,9 +477,32 @@ export function projectPeriods(plan, ps, from = today(), { exclude = null, inclu
  * day (with one-off changes applied); items without a date are spread evenly; events land on their date.
  * The last day of each period matches that period's balance in project().
  */
-export function dailyBalances(plan, ps, { exclude = null, includeProposed = false } = {}) {
+export function dailyBalances(plan, ps, opts = {}) {
+  const { exclude = null, includeProposed = false } = opts;
   if (!ps.length || !ps.every(p => daysBetween(p.start, p.end) <= 92)) return null;
+  const pastPs = ps.filter(p => p.past), futurePs = ps.filter(p => !p.past);
+  if (pastPs.length) {
+    const fut = futurePs.length ? dailyBalances(plan, futurePs, opts) : [];
+    const todayBal = balanceToday(plan, futurePs[0]?.start || pastPs.at(-1).end, opts).amount;
+    const pStart = pastPs[0].start, pEnd = pastPs.at(-1).end, n = daysBetween(pStart, pEnd), cov = coverage(plan);
+    const net = new Array(n).fill(0), moves = Array.from({ length: n }, () => []);
+    const at = d => daysBetween(pStart, d);
+    const [cs, ce] = covered(cov, pStart, pEnd);
+    if (cs) for (const tx of actualIn(plan, cs, ce)) { net[at(tx.date)] += tx.amount; moves[at(tx.date)].push({ name: tx.description, amount: tx.amount }); }
+    for (const [s, e] of (cs ? [[pStart, cs], [ce, pEnd]] : [[pStart, pEnd]]).filter(([s, e]) => s < e)) {
+      for (const item of (plan.items || []).filter(i => counts(i, { includeProposed }) && !exclude?.has(i.id))) {
+        const sign = isOut(item) ? -1 : 1, list = payments(plan, item, s, e);
+        if (list) for (const pm of list) { if (!settled(pm.status)) { net[at(pm.date)] += sign * pm.amount; moves[at(pm.date)].push({ name: item.name, amount: sign * pm.amount }); } }
+        else if (item.frequency !== 'once') { const perDay = monthly(item) / DAYS_PER_MONTH; for (let d = s; d < e; d = addDays(d, 1)) net[at(d)] += sign * perDay; }
+      }
+    }
+    const past = [];
+    let bal = todayBal;
+    for (let k = n - 1; k >= 0; k--) { const b = round(bal); past.unshift({ date: addDays(pStart, k), balance: b, bills: b, budgets: b, moves: moves[k], past: true }); bal -= net[k]; }
+    return [...past, ...(fut || [])];
+  }
   const start = ps[0].start, end = ps.at(-1).end, n = daysBetween(start, end);
+  const left = budgetLeft(plan, start);
   // A day's change for each kind of money: in (income and events in), bills, budgets, buffers.
   const delta = { in: new Array(n).fill(0), bills: new Array(n).fill(0), budgets: new Array(n).fill(0), buffers: new Array(n).fill(0) };
   const moves = Array.from({ length: n }, () => []);
@@ -352,8 +510,8 @@ export function dailyBalances(plan, ps, { exclude = null, includeProposed = fals
   for (const item of (plan.items || []).filter(i => counts(i, { includeProposed }) && !exclude?.has(i.id))) {
     const kind = isOut(item) ? spendKind(item) : 'in';
     const list = payments(plan, item, start, end);
-    if (list) { for (const pm of list) if (!settled(pm.status)) add(pm.date, kind, pm.amount, item.name); }
-    else { const perDay = monthly(item) / DAYS_PER_MONTH; for (let k = 0; k < n; k++) if (!monthSettled(plan, item, addDays(start, k))) delta[kind][k] += perDay; }
+    if (list) { for (const pm of list) if (!settled(pm.status)) add(pm.date, kind, pm.amount * leftFactor(left, item, pm.date, start), item.name); }
+    else { const perDay = monthly(item) / DAYS_PER_MONTH; for (let k = 0; k < n; k++) { const d = addDays(start, k); if (!monthSettled(plan, item, d)) delta[kind][k] += perDay * leftFactor(left, item, d, start); } }
   }
   for (const e of (plan.events || []).filter(e => e.status === 'confirmed')) add(e.date, e.direction === 'in' ? 'in' : 'bills', e.amount, e.name);
   const start0 = balanceToday(plan, start, { exclude, includeProposed }).amount;
@@ -370,23 +528,33 @@ export function dailyBalances(plan, ps, { exclude = null, includeProposed = fals
  * and money due in to have arrived. Undated items are spread over those days. Returns the amount and the working.
  */
 export function balanceToday(plan, from = today(), { exclude = null, includeProposed = false } = {}) {
-  const base = liquid(plan, { includeProposed });
-  const cash = (plan.accounts || []).filter(a => counts(a, { includeProposed }) && !['credit', 'loan'].includes(a.type) && a.liquid !== false && a.asOf);
-  const asOf = cash.map(a => a.asOf).sort().at(-1);
-  if (!asOf || asOf >= from || daysBetween(asOf, from) > 92) return { amount: base, base, asOf: asOf || null, days: 0, moves: [] };
+  let base = liquid(plan, { includeProposed });
+  const cash = (plan.accounts || []).filter(a => counts(a, { includeProposed }) && SPENDABLE.includes(a.type) && a.liquid !== false && a.asOf);
+  let asOf = cash.map(a => a.asOf).sort().at(-1);
+  // A balance you typed in for a past day is newer evidence than an older account snapshot.
+  const cp = latestCheckpoint(plan, from);
+  let checkpoint = null;
+  if (cp && (!asOf || cp.date >= asOf)) { base = cp.amount; asOf = cp.date; checkpoint = cp; }
+  if (!asOf || asOf >= from || daysBetween(asOf, from) > 92) return { amount: base, base, asOf: asOf || null, days: 0, moves: [], checkpoint };
   const start = addDays(asOf, 1), days = daysBetween(asOf, from);
   let amount = base;
   const moves = [];
-  for (const item of (plan.items || []).filter(i => counts(i, { includeProposed }) && !exclude?.has(i.id))) {
-    const sign = isOut(item) ? -1 : 1;
-    const list = days > 1 ? payments(plan, item, start, from) : [];
-    if (list) for (const pm of list) { if (!settled(pm.status)) { amount += sign * pm.amount; moves.push({ name: item.name, amount: round(sign * pm.amount), date: pm.date }); } }
-    else if (days > 1) amount += sign * spreadAmount(plan, item, start, from);
+  // Where the statement covers the days since, use what really happened; after it, what the plan expected.
+  const cov = coverage(plan), actualTo = cov && cov.to >= start ? [addDays(cov.to, 1), from].sort()[0] : start;
+  for (const t of actualIn(plan, start, actualTo)) { amount += t.amount; moves.push({ name: t.description, amount: t.amount, date: t.date, actual: true }); }
+  const planFrom = actualTo;
+  if (planFrom < from) {
+    for (const item of (plan.items || []).filter(i => counts(i, { includeProposed }) && !exclude?.has(i.id))) {
+      const sign = isOut(item) ? -1 : 1;
+      const list = days > 1 ? payments(plan, item, planFrom, from) : [];
+      if (list) for (const pm of list) { if (!settled(pm.status)) { amount += sign * pm.amount; moves.push({ name: item.name, amount: round(sign * pm.amount), date: pm.date }); } }
+      else if (days > 1) amount += sign * spreadAmount(plan, item, planFrom, from);
+    }
+    for (const e of (plan.events || []).filter(e => e.status === 'confirmed' && e.date >= planFrom && e.date < from)) {
+      const v = e.direction === 'in' ? e.amount : -e.amount; amount += v; moves.push({ name: e.name, amount: v, date: e.date });
+    }
   }
-  for (const e of (plan.events || []).filter(e => e.status === 'confirmed' && e.date >= start && e.date < from)) {
-    const v = e.direction === 'in' ? e.amount : -e.amount; amount += v; moves.push({ name: e.name, amount: v, date: e.date });
-  }
-  return { amount: round(amount), base, asOf, days, moves };
+  return { amount: round(amount), base, asOf, days, moves, checkpoint };
 }
 
 /**

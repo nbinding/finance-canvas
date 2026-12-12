@@ -1,8 +1,8 @@
 // Finance Canvas: the app. State, saving on this device, rendering, menus, dialogs, import and export.
 
 import { overlay, toast, copy, onHold, esc, money, amountWords } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed, checks, balanceToday, secondIncludes, goneEarlier } from './engine.js';
-import { TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
+import { FREQUENCIES, HORIZONS, describeRunway, stability, today, project, monthly, counts, payCycle, payments, addDays, daysBetween, liquid, owed, checks, balanceToday, secondIncludes, goneEarlier, netWorth, weekLabel } from './engine.js';
+import { isDebt, TIERS, tierById, PRESETS, ACCOUNT_TYPES, SOURCES, createPlan, normalisePlan, mergeProposal, detect, cleanItem, cleanAccount, cleanEvent, cleanFrame, uid, partsTotal } from './model.js';
 import { deviceClass, isSpatial as isSpatialLayout, fillMissing, arrange, snapRect, bounds, TEMPLATES, defaultSize, GRID, pushDown, tidy, resolveAll } from './layout.js';
 
 /**
@@ -171,12 +171,22 @@ function render() {
   const ctx = { ins, cls: state.cls, mode: state.mode, periods: state.periods, expanded: state.expanded, drill: state.drill, whatIf: state.whatIf, withProposed: state.withProposed, from: today(), spent: ins?.thisMonth };
   const frames = FOCUS ? [mainBoard(plan)].filter(Boolean) : plan.frames.filter(f => !f.hidden).sort((a, b) => a.order - b.order);
   document.body.dataset.focus = FOCUS ? 'true' : '';
+  // Keep each table's sideways scroll across re-renders; open Weeks with this week in view (one past week to its left).
+  const scrolls = {};
+  worldEl.querySelectorAll('.fc-frame--board').forEach(el => { const s = el.querySelector('.fc-board__scroll'); if (s) scrolls[el.dataset.frame] = { left: s.scrollLeft, horizon: el.querySelector('[data-act="horizon"][aria-checked="true"]')?.dataset.horizon }; });
   worldEl.innerHTML = frames.map(f => renderFrame(f, plan, spatial ? (cols ? { w: layout[f.id].w, minH: layout[f.id].minH } : layout[f.id]) : null, ctx)).join('');
   if (cols) { worldEl.style.width = ''; worldEl.style.height = ''; }
   else if (spatial) {
     const b = bounds(Object.values(layout));
     worldEl.style.width = b.x + b.w + 'px'; worldEl.style.height = b.y + b.h + 'px';
   } else { worldEl.style.width = ''; worldEl.style.height = ''; }
+  worldEl.querySelectorAll('.fc-frame--board').forEach(el => {
+    const s = el.querySelector('.fc-board__scroll'), f = plan.frames.find(x => x.id === el.dataset.frame), was = scrolls[el.dataset.frame];
+    if (!s || !f) return;
+    if (was && was.horizon === f.horizon) { s.scrollLeft = was.left; return; }
+    const cur = s.querySelector('.fc-board__head.is-current'), prev = cur?.previousElementSibling;
+    if (cur && prev?.classList.contains('is-past')) s.scrollLeft = Math.max(0, prev.getBoundingClientRect().left - s.querySelector('.fc-board__corner').getBoundingClientRect().right + s.scrollLeft);
+  });
   stage.apply();
   if (cols) rowHeight(); else { syncBoards(); settleAll(); }
   renderDock(); renderToolbar(); renderSaved();
@@ -253,7 +263,9 @@ function nextAction() {
   if (!p.accounts.length) return { label: 'Add what’s in your accounts', act: 'addAccount' };
   if (!p.items.some(i => i.tier === 'income')) return { label: 'Add your money in', act: 'addItem', tier: 'income' };
   if (!st.stable && p.items.some(i => i.tier === 'cancel' && i.status === 'confirmed')) return { label: 'See what you could cancel', act: 'whatIf' };
-  return { label: 'Save a copy of your plan', act: 'export' };
+  // Nothing urgent: point at what makes the plan truer.
+  if (!(p.transactions || []).length) return { label: 'Import a bank statement', act: 'importStatement' };
+  return { label: 'See what your spending says', act: 'spendingInsights' };
 }
 function renderDock() {
   const st = stability(state.plan), a = nextAction();
@@ -329,7 +341,7 @@ function gotoFrame(id, { flash } = {}) {
 function boardRows(frameId) {
   const f = state.plan.frames.find(x => x.id === frameId);
   const cycle = boardCycle(f, state.plan);
-  return project(state.plan, f.horizon, today(), { cycle, exclude: state.whatIf, includeProposed: state.withProposed, drill: f.horizon === 'year' ? state.drill[frameId] : null });
+  return project(state.plan, f.horizon, today(), { cycle, exclude: state.whatIf, includeProposed: state.withProposed, drill: f.horizon === 'year' ? state.drill[frameId] : null, pastWeeks: f.horizon === 'now' ? (state.cls === 'mobile' ? 2 : 4) : 0 });
 }
 const changePayment = (pl, itemId, orig, patch) => {
   const byDate = (pl.overrides ||= {})[itemId] ||= {};
@@ -716,6 +728,7 @@ function accountDialog(acc) {
       ${moneyField('balance', a.balance ? Math.abs(a.balance) : '', 'Balance <small>(for cards and loans, what you owe)</small>')}
       <label class="nb-choice" data-for="cash"><input type="checkbox" name="overdrawn" ${a.balance < 0 ? 'checked' : ''}><span class="nb-choice__text"><strong>This account is overdrawn</strong><small>The balance is below zero.</small></span></label>
       <label class="nb-choice" data-for="cash"><input type="checkbox" name="liquid" ${a.liquid ? 'checked' : ''}><span class="nb-choice__text"><strong>Count this as money available</strong><small>Untick for savings you can’t reach, like a fixed-term bond.</small></span></label>
+      <label class="nb-field" data-for="credit"><span class="nb-field__label">Credit limit <small>(optional)</small></span><input class="nb-input" name="limit" inputmode="decimal" value="${a.limit || ''}" placeholder="0" autocomplete="off"></label>
       <label class="nb-choice" data-for="debt"><input type="checkbox" name="countOwed" ${a.countOwed ? 'checked' : ''}><span class="nb-choice__text"><strong>Take this off my money now</strong><small>Leave unticked if its repayment is already in Must pay, so it isn’t counted twice.</small></span></label>
       <div class="nb-privacy">${ICONS.lock}<p>Only stored in this browser. Finance Canvas never connects to your bank and can’t move money.</p></div>
       <div class="nb-dialog__actions">
@@ -725,15 +738,18 @@ function accountDialog(acc) {
     </form>`);
   const form = $('#accform');
   wireWords(form);
-  const showFor = () => { const debt = ['credit', 'loan'].includes(form.type.value); form.querySelectorAll('[data-for]').forEach(el => { el.hidden = el.dataset.for !== (debt ? 'debt' : 'cash'); }); };
+  const showFor = () => {
+    const ty = form.type.value, kind = isDebt(ty) ? 'debt' : ['current', 'savings', 'cash'].includes(ty) ? 'cash' : 'asset';
+    form.querySelectorAll('[data-for]').forEach(el => { el.hidden = !(el.dataset.for === kind || (el.dataset.for === 'credit' && ty === 'credit')); });
+  };
   form.type.addEventListener('change', showFor); showFor();
   form.addEventListener('click', e => { if (e.target.closest('[data-do="delete"]')) { close(); commit(p => { p.accounts = p.accounts.filter(x => x.id !== a.id); }, `Removed. ${UNDO}.`); } });
   form.addEventListener('submit', e => {
     e.preventDefault();
     const fd = new FormData(form);
     const amount = Math.abs(Number(String(fd.get('balance') || '0').replace(/[£,\s−-]/g, '')) || 0);
-    const debt = ['credit', 'loan'].includes(fd.get('type'));
-    const next = cleanAccount({ ...a, name: fd.get('name'), type: fd.get('type'), balance: !debt && fd.get('overdrawn') ? -amount : amount, liquid: !!fd.get('liquid'), countOwed: debt && !!fd.get('countOwed'), status: 'confirmed', asOf: today() });
+    const debt = isDebt(fd.get('type'));
+    const next = cleanAccount({ ...a, name: fd.get('name'), type: fd.get('type'), balance: !debt && fd.get('overdrawn') ? -amount : amount, liquid: !!fd.get('liquid'), countOwed: debt && !!fd.get('countOwed'), limit: fd.get('limit'), status: 'confirmed', asOf: today() });
     close();
     commit(p => { const i = p.accounts.findIndex(x => x.id === a.id); if (i >= 0) p.accounts[i] = next; else p.accounts.push(next); }, isNew ? 'Account added' : 'Saved');
   });
@@ -1273,14 +1289,22 @@ function accountsDialog() {
   const p = state.plan;
   const row = a => `<li><button class="fc-account" data-account="${esc(a.id)}" data-status="${esc(a.status)}">
       ${a.status === 'proposed' ? '<span class="nb-status nb-status--later nb-status--sm" aria-hidden="true">?</span>' : ''}
-      <span class="fc-account__name">${esc(a.name)}<small>${esc(ACCOUNT_TYPES[a.type])}${a.source !== 'manual' ? ' · ' + esc(SOURCES[a.source]) : ''}${a.status === 'proposed' ? ' · Suggested, not counted yet' : ''}${a.liquid === false && !['credit', 'loan'].includes(a.type) ? ' · Not counted as available' : ''}${a.countOwed ? ' · Taken off your money' : ''}</small></span>
-      <span class="fc-account__bal">${['credit', 'loan'].includes(a.type) ? 'owe ' : ''}${esc(money(a.balance))}</span></button></li>`;
-  const cash = p.accounts.filter(a => !['credit', 'loan'].includes(a.type)), debts = p.accounts.filter(a => ['credit', 'loan'].includes(a.type));
-  const close = dialog('Your accounts', `<div class="nb-stack">
-      <p class="nb-small">Every week on your board starts from this money. Card and loan balances are shown but not taken off, because their repayments are already planned as payments.</p>
-      <div class="nb-sum"><span><span class="nb-sum__label">Money available now</span><span class="nb-sum__working">Current accounts, savings and cash${p.accounts.some(a => a.status === 'proposed') ? ', confirmed only' : ''}</span></span><span class="nb-sum__total">${esc(money(Math.round(liquid(p))))}</span></div>
-      ${cash.length ? `<ul class="fc-accounts" role="list">${cash.map(row).join('')}</ul>` : '<p class="fc-empty">No current accounts, savings or cash yet.</p>'}
-      ${debts.length ? `<div class="nb-sum"><span><span class="nb-sum__label">Owed on cards and loans</span></span><span class="nb-sum__total">${esc(money(Math.round(owed(p))))}</span></div><ul class="fc-accounts" role="list">${debts.map(row).join('')}</ul>` : ''}
+      <span class="fc-account__name">${esc(a.name)}<small>${esc(ACCOUNT_TYPES[a.type])}${a.source !== 'manual' ? ' · ' + esc(SOURCES[a.source]) : ''}${a.status === 'proposed' ? ' · Suggested, not counted yet' : ''}${a.liquid === false && !isDebt(a) ? ' · Not counted as available' : ''}${a.countOwed ? ' · Taken off your money' : ''}</small></span>
+      <span class="fc-account__bal">${isDebt(a) ? 'owe ' : ''}${esc(money(a.balance))}${a.limit ? `<small>${esc(money(Math.max(0, a.limit - a.balance)))} available</small>` : ''}</span></button></li>`;
+  const w = netWorth(p);
+  const groups = [
+    ['Everyday money', ['current', 'cash'], 'everyday'], ['Savings and investments', ['savings', 'investment'], 'saving'],
+    ['Pensions', ['pension'], 'pension'], ['Property', ['property'], 'property'], ['What you owe', ['credit', 'loan', 'mortgage'], 'debt'],
+  ];
+  const close = dialog('Your accounts', `<div class="nb-stack fc-accts">
+      <div class="fc-networth">
+        <div><span class="fc-year__eyebrow">Net worth</span><strong ${w.total < 0 ? 'data-short="true"' : ''}>${w.total < 0 ? '−' : ''}${esc(money(Math.abs(Math.round(w.total))).replace('−', ''))}</strong><small>Everything you have, minus everything you owe</small></div>
+        <div><span class="fc-year__eyebrow">To spend now</span><strong>${esc(money(Math.round(liquid(p))))}</strong><small>Current accounts, savings and cash. Every week starts from this.</small></div>
+        ${w.creditAvailable ? `<div><span class="fc-year__eyebrow">Credit available</span><strong>${esc(money(Math.round(w.creditAvailable)))}</strong><small>On cards and credit lines, if you need it</small></div>` : ''}
+      </div>
+      ${groups.map(([title, types, key]) => { const list = p.accounts.filter(a => types.includes(a.type)); return list.length ? `<section class="fc-acctgroup"><h3 class="fc-subhead">${esc(title)} <span>${esc(money(Math.round(w.groups[key])))}</span></h3><ul class="fc-accounts" role="list">${list.map(row).join('')}</ul></section>` : ''; }).join('')}
+      ${!p.accounts.length ? '<p class="fc-empty">No accounts yet. Add your current account first: every week starts from it.</p>' : ''}
+      <p class="nb-small">Pensions, investments and property count towards net worth, not money to spend. Card, loan and mortgage repayments are planned as payments, so what you owe isn’t taken off your weeks.</p>
       <div class="nb-dialog__actions"><button class="nb-button edit-only" data-do="add">Add an account</button>${p.accounts.some(a => a.status === 'proposed') ? '<button class="nb-button nb-button--secondary" data-do="review">Review suggestions</button>' : ''}</div>
     </div>`, { wide: true });
   close.body.addEventListener('click', e => {
@@ -1288,6 +1312,110 @@ function accountsDialog() {
     if (id) accountDialog(p.accounts.find(a => a.id === id));
     if (act === 'add') accountDialog(null);
     if (act === 'review') reviewDialog();
+  });
+}
+
+// ---------- correcting the past, adding to a week ----------
+const fmtDayLong = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+/** Correct a week's closing balance with what the bank really said. It becomes the anchor for everything after it. */
+function checkpointDialog({ date, amount, label }) {
+  const existing = (state.plan.checkpoints || []).find(c => c.date === date);
+  const close = dialog(`Your balance, ${label}`, `<form class="nb-stack fc-form" id="cpform" novalidate>
+      <p class="nb-small">What did your bank say at the end of ${esc(fmtDayLong(date))}? Everything after it is worked out again from this, so the weeks and months ahead start from real money.</p>
+      ${moneyField('amount', Math.abs(Number(amount)) || '', 'Balance')}
+      <label class="nb-choice"><input type="checkbox" name="overdrawn" ${Number(amount) < 0 ? 'checked' : ''}><span class="nb-choice__text"><strong>It was overdrawn</strong><small>Below zero.</small></span></label>
+      <p class="nb-small">Add up your current accounts, savings and cash, the same money the plan counts.</p>
+      <div class="nb-dialog__actions"><button class="nb-button">Use this balance</button>${existing ? '<button type="button" class="nb-text-button nb-text-button--danger" data-do="remove">Go back to the estimate</button>' : ''}</div>
+    </form>`);
+  const form = $('#cpform'); wireWords(form);
+  form.addEventListener('click', e => { if (e.target.closest('[data-do="remove"]')) { close(); commit(p => { p.checkpoints = (p.checkpoints || []).filter(c => c.date !== date); }, 'Back to the estimate'); } });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const v = Number(String(form.amount.value).replace(/[£,\s]/g, ''));
+    if (!Number.isFinite(v)) return;
+    const value = form.overdrawn.checked ? -Math.abs(v) : Math.abs(v);
+    close();
+    commit(p => { p.checkpoints = [...(p.checkpoints || []).filter(c => c.date !== date), { date, amount: value }]; }, `Your balance for ${label} is set. Everything after it is updated.`);
+  });
+}
+
+/**
+ * The + in a week: in the past, something that really happened (a transaction, sorted into this row);
+ * in the future, a one-off payment or money in on a date in that week.
+ */
+function addHereDialog({ tier, start, end, past }) {
+  const isPast = past === 'true', last = addDays(end, -1);
+  const def = isPast ? last : (start > today() ? start : today());
+  const tiers = tier ? [tierById(tier)] : TIERS;
+  const close = dialog(isPast ? 'Add a transaction' : 'Add a one-off', `<form class="nb-stack fc-form" id="ahform" novalidate>
+      <p class="nb-small">${isPast ? `Something that went in or out between ${esc(fmtLong(start))} and ${esc(fmtLong(last))}.` : `A one-off between ${esc(fmtLong(start))} and ${esc(fmtLong(last))}. For something regular, use Add a cost or money in.`}</p>
+      ${field('What was it?', '<input class="nb-input" name="name" autocomplete="off" data-nb-autofocus>')}
+      ${moneyField('amount', '', 'Amount')}
+      ${field('Date', `<input class="nb-input" type="date" name="date" value="${def}" min="${start}" max="${last}">`)}
+      ${tiers.length > 1 ? field('Row', `<select class="nb-select" name="tier">${TIERS.map(x => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</select>`) : `<input type="hidden" name="tier" value="${tier}">`}
+      ${isPast && (tier === 'buffer' || !tier) ? `<fieldset class="fc-fieldset"><legend class="nb-field__label">Was it planned?</legend><div class="nb-segmented" role="radiogroup">
+        <label class="fc-seg-radio"><input type="radio" name="kind" value="budget" checked><span>Part of a budget</span></label><label class="fc-seg-radio"><input type="radio" name="kind" value="unplanned"><span>Unplanned</span></label></div></fieldset>` : ''}
+      <p class="nb-field__error" id="aherr" role="alert" hidden></p>
+      <div class="nb-dialog__actions"><button class="nb-button">Add</button></div>
+    </form>`);
+  const form = $('#ahform'); wireWords(form);
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(form), name = String(fd.get('name') || '').trim(), v = Math.abs(Number(String(fd.get('amount')).replace(/[£,\s]/g, ''))), d = fd.get('date'), tr = fd.get('tier');
+    const err = $('#aherr');
+    if (!name || !v || !(d >= start && d < end)) { err.textContent = !name ? 'Give it a name.' : !v ? 'Add the amount.' : 'Pick a date in this week.'; err.hidden = false; return; }
+    close();
+    if (isPast) {
+      const kind = tr === 'income' ? 'income' : tr === 'buffer' ? (fd.get('kind') || 'budget') : 'bill';
+      const match = kind === 'budget' ? state.plan.items.find(i => i.tier === 'buffer' && !i.cushion) : null;
+      commit(p => { (p.transactions ||= []).push({ id: uid(), date: d, description: name, amount: tr === 'income' ? v : -v, sort: { kind, ...(match ? { itemId: match.id } : {}) } }); }, `Added ${name} on ${fmtLong(d)}`);
+    } else commit(p => { p.items.push(cleanItem({ name, amount: v, frequency: 'once', tier: tr, nextDate: d })); }, `Added ${name} on ${fmtLong(d)}`);
+  });
+}
+
+/** The statement transactions behind a chip in a past week: what they were, and a way to re-sort each one. */
+function txDialog(ids) {
+  const list = (state.plan.transactions || []).filter(x => ids.includes(x.id)).sort((a, b) => a.date.localeCompare(b.date));
+  if (!list.length) return;
+  const opts = x => Object.entries(KINDS).filter(([k]) => (x.amount > 0 ? ['income', 'skip'] : ['bill', 'budget', 'unplanned', 'skip']).includes(k)).map(([k, v]) => `<option value="${k}" ${x.sort?.kind === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('');
+  const close = dialog(list.length === 1 ? payeeName(list[0].description) : `${list.length} transactions`, `<div class="nb-stack">
+      <ul class="fc-txlist">${list.map(x => `<li data-tx="${esc(x.id)}"><span><strong>${esc(payeeName(x.description))}</strong><small>${esc(fmtLong(x.date))} · ${esc(x.description)}</small></span>
+        <b>${x.amount > 0 ? '+' : '−'}${esc(money(Math.abs(x.amount)))}</b><select class="nb-select" aria-label="What it was">${opts(x)}</select>
+        <button class="nb-icon-button" data-del aria-label="Delete this transaction">${ICONS.x}</button></li>`).join('')}</ul>
+      <p class="nb-small">From your statement. Changing what one was also teaches the payee.</p>
+    </div>`, { wide: true });
+  close.body.addEventListener('change', e => {
+    const id = e.target.closest('[data-tx]')?.dataset.tx; if (!id) return;
+    const r = sortOne(state.plan, id, { kind: e.target.value });
+    commit(p => { p.transactions = r.transactions; p.sortRules = r.sortRules; }, 'Updated');
+  });
+  close.body.addEventListener('click', e => {
+    if (!e.target.closest('[data-del]')) return;
+    const li = e.target.closest('[data-tx]'), id = li.dataset.tx;
+    commit(p => { p.transactions = p.transactions.filter(x => x.id !== id); }, `Deleted. ${UNDO}`); li.remove();
+  });
+}
+
+/** A different amount for a while: every payment between two dates (salary to sick pay, a winter energy bill). */
+function rangeDialog(item, from) {
+  const close = dialog(`${item.name} for a while`, `<form class="nb-stack fc-form" id="rgform" novalidate>
+      <p class="nb-small">Usually ${esc(money(item.amount))} ${esc(per(item.frequency))}. Set a different amount for every payment between two dates. After that, it goes back to normal.</p>
+      ${moneyField('amount', '', 'Amount for each payment')}
+      <div class="fc-row2">${field('From', `<input class="nb-input" type="date" name="from" value="${esc(from || today())}">`)}${field('Until', '<input class="nb-input" type="date" name="until">', 'Leave empty if you don’t know yet: the next 12 months.')}</div>
+      <p class="nb-field__error" id="rgerr" role="alert" hidden></p>
+      <div class="nb-dialog__actions"><button class="nb-button">Change these payments</button></div>
+    </form>`);
+  const form = $('#rgform'); wireWords(form);
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(form), v = Number(String(fd.get('amount')).replace(/[£,\s]/g, '')), f = fd.get('from'), u = fd.get('until') || addDays(f, 365);
+    const err = $('#rgerr');
+    if (!Number.isFinite(v) || v < 0 || !f || u < f) { err.textContent = !Number.isFinite(v) || v < 0 ? 'Add the amount.' : 'The dates need to be in order.'; err.hidden = false; return; }
+    const list = payments(state.plan, item, f, addDays(u, 1)) || [];
+    if (!list.length) { err.textContent = item.nextDate ? 'There are no payments between those dates.' : 'Give this payment a date first (in Payments), so we know when it lands.'; err.hidden = false; return; }
+    close();
+    commit(p => { for (const pm of list) changePayment(p, item.id, pm.orig, { amount: v === item.amount ? null : v }); }, `${list.length} ${list.length === 1 ? 'payment' : 'payments'} of ${item.name} changed to ${money(v)}`);
   });
 }
 
@@ -1322,7 +1450,8 @@ function paymentMenu(chip, frameId) {
     ...(item.tier === 'income' ? [] : [{ label: allPaid ? 'Not paid yet' : 'Mark as paid', hint: allPaid ? '' : 'It’s left your account, so it’s in your balance', run: () => setAll({ status: allPaid ? null : 'paid' }) }]),
     ...(item.tier === 'income' ? [{ label: allPaid ? 'Not received yet' : 'Mark as received', hint: allPaid ? '' : 'It’s in your account already', run: () => setAll({ status: allPaid ? null : 'paid' }) }] : []),
     { label: allSkipped ? 'Don’t skip' : 'Skip this time', hint: allSkipped ? '' : 'Just this once, the rest carry on', run: () => setAll({ status: allSkipped ? null : 'skipped' }) },
-    { label: 'Change this payment’s amount…', disabled: !one, run: () => paymentAmountDialog(item, one) },
+    { label: 'Set this one’s actual amount…', hint: 'Just this payment, like a bigger energy bill', disabled: !one, run: () => paymentAmountDialog(item, one) },
+    { label: 'Change for a while…', hint: 'A different amount between two dates, like sick pay', disabled: !pays.length && !item.nextDate, run: () => rangeDialog(item, one?.orig || pays[0]?.orig || item.nextDate) },
     { label: 'Move to another date…', disabled: !one, run: () => paymentDateDialog(item, one) },
     ...(pays.some(x => x.changed) ? [{ label: 'Undo changes to this payment', run: () => setAll({ status: null, amount: null, date: null }) }] : []),
     '-',
@@ -1527,7 +1656,7 @@ function statementDialog(text, name) {
   const dates = parsed.transactions.map(t => t.date).sort();
   const known = new Set(state.plan.items.map(i => i.ref).filter(Boolean));
   const already = f => known.has(f.ref) || state.plan.items.some(i => i.name.toLowerCase() === f.name.toLowerCase() && Math.abs(i.amount - f.amount) < 0.01);
-  const accounts = state.plan.accounts.filter(a => !['credit', 'loan'].includes(a.type));
+  const accounts = state.plan.accounts.filter(a => !isDebt(a));
   const close = dialog('Import a bank statement', `<form class="nb-stack" id="stform">
       <p class="nb-small">${parsed.transactions.length} transactions from ${esc(fmtLong(dates[0]))} to ${esc(fmtLong(dates.at(-1)))}. We found ${found.length} regular ${found.length === 1 ? 'payment' : 'payments'}. Untick anything you don’t want. They’ll arrive as suggestions for you to check.</p>
       ${found.length ? `<ul class="nb-choices fc-review">${found.map((f, i) => `<li><label class="nb-choice"><input type="checkbox" name="f" value="${i}" ${already(f) ? '' : 'checked'}>
@@ -1768,6 +1897,10 @@ document.addEventListener('click', e => {
       return;
     }
     case 'sort': return sortDialog();
+    case 'importStatement': return pickStatement();
+    case 'checkpoint': return checkpointDialog(t.dataset);
+    case 'addHere': return addHereDialog(t.dataset);
+    case 'txlist': return txDialog(t.dataset.tx.split(',').filter(Boolean));
     case 'spendingInsights': return insightsDialog();
     case 'breakdown': return breakdownDialog(frameId, t.dataset);
     case 'confirm': case 'dismiss': {

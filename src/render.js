@@ -1,8 +1,8 @@
 // HTML for frames and cards. Every value that came from a person, a file or an assistant goes through esc().
 
 import { esc, money } from '../ds/js/nb.js';
-import { FREQUENCIES, HORIZONS, monthly, project, runway, describeRunway, stability, counts, answers, payCycle, liquid, owed, dailyBalances, balanceToday, checks, secondIncludes } from './engine.js';
-import { TIERS, tierById, ACCOUNT_TYPES, SOURCES } from './model.js';
+import { FREQUENCIES, HORIZONS, monthly, project, runway, describeRunway, stability, counts, answers, payCycle, liquid, owed, dailyBalances, balanceToday, checks, secondIncludes, addDays, netWorth } from './engine.js';
+import { TIERS, tierById, ACCOUNT_TYPES, SOURCES, isDebt } from './model.js';
 import { BOARD_COL_W, BOARD_GUTTER_W } from './layout.js';
 
 const svg = (d, extra = '') => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${d}</svg>`;
@@ -151,7 +151,7 @@ function runwayFrame(frame, plan, pos) {
     <ul class="fc-accounts" role="list">
       ${accounts.map(a => `<li><button class="fc-account" data-act="editAccount" data-account="${esc(a.id)}" data-status="${esc(a.status)}">
         ${STATUS_MARK[a.status] || ''}<span class="fc-account__name">${esc(a.name)}<small>${esc(ACCOUNT_TYPES[a.type])}${a.source !== 'manual' ? ' · ' + esc(SOURCES[a.source]) : ''}${a.status === 'proposed' ? ' · Suggested' : ''}</small></span>
-        <span class="fc-account__bal">${a.type === 'credit' || a.type === 'loan' ? 'owe ' : ''}${esc(money(a.balance))}</span></button></li>`).join('')}
+        <span class="fc-account__bal">${isDebt(a) ? 'owe ' : ''}${esc(money(a.balance))}</span></button></li>`).join('')}
       <li class="edit-only"><button class="fc-add__btn" data-act="addAccount">${ICONS.plus}<span>Add an account</span></button></li>
     </ul>`;
   return shell(frame, inner, { pos });
@@ -162,25 +162,31 @@ const TIER_ROWS = ['income', 'must', 'important', 'nice', 'cancel', 'buffer'];
 const abs = n => esc(money(Math.abs(Math.round(n))).replace('−', ''));
 
 /** A chip's state, by shape: paid (tick), skipped (struck), due now (ring), moved or changed (marked), upcoming (plain). */
-function chipState(i, colIndex) {
+function chipState(i, isCurrent) {
   if (i.spread) return i.paidMonths ? 'paid' : 'upcoming';
   const ps = i.payments || [];
   if (ps.length && ps.every(p => p.status === 'paid')) return 'paid';
   if (ps.length && ps.every(p => p.status === 'skipped')) return 'skipped';
-  if (colIndex === 0 && ps.some(p => p.status === 'due')) return 'due';
+  if (isCurrent && ps.some(p => p.status === 'due')) return 'due';
   return 'upcoming';
 }
 const STATE_LABEL = { paid: 'paid', skipped: 'skipped this time', due: 'due now', upcoming: '' };
 
-function chipFor(i, { col, tier }) {
-  const state = chipState(i, col);
+function chipFor(i, { col, tier, current = false }) {
+  // Something that really happened (from the statement): open the transactions behind it.
+  if (i.actual) {
+    const label = `${i.name}, ${money(Math.round(i.amount))}${i.count > 1 ? `, ${i.count} payments` : ''}, from your statement`;
+    return `<button class="fc-chip" data-act="txlist" data-tx="${esc((i.txIds || []).join(','))}" data-actual="true" title="${esc(label)}" aria-label="${esc(label)}">
+      <span class="fc-chip__mark" aria-hidden="true">${ICONS.check}</span><span class="fc-chip__name">${esc(i.name)}</span>${i.count > 1 ? `<small class="fc-chip__parts" aria-hidden="true">${i.count}</small>` : ''}<b>${esc(money(Math.round(i.amount)))}</b></button>`;
+  }
+  const state = chipState(i, current);
   const changed = (i.payments || []).some(p => p.changed && p.status === 'due');
   const when = i.dates?.length ? i.dates.map(d => fmtDate(d)).join(', ') : '';
   const shown = state === 'paid' || state === 'skipped' ? i.full : i.amount;
   const label = [i.name, money(Math.round(shown)), when && 'due ' + when, STATE_LABEL[state], changed && 'changed this time', i.parts && `made up of ${i.parts} parts`].filter(Boolean).join(', ');
   const note = i.spread ? 'no date, so spread evenly across the weeks' : i.proposed ? 'a suggestion, not confirmed yet' : '';
   const full = note ? `${label}, ${note}` : label;
-  return `<button class="fc-chip" data-act="payment" data-item="${esc(i.id)}" data-col="${col}" data-tier="${tier}" data-orig="${esc((i.payments || []).map(p => p.orig).join(','))}" ${i.spread ? `data-months="${esc(i.months.join(','))}"` : ''} data-state="${state}" ${changed ? 'data-changed="true"' : ''} ${i.spread ? 'data-spread="true"' : ''} ${i.proposed ? 'data-proposed="true"' : ''} title="${esc(full)}" aria-label="${esc(full)}">
+  return `<button class="fc-chip" data-act="payment" data-item="${esc(i.id)}" data-col="${col}" data-tier="${tier}" data-orig="${esc((i.payments || []).map(p => p.orig).join(','))}" ${i.spread ? `data-months="${esc((i.months || []).join(','))}"` : ''} data-state="${state}" ${changed ? 'data-changed="true"' : ''} ${i.spread ? 'data-spread="true"' : ''} ${i.proposed ? 'data-proposed="true"' : ''} title="${esc(full)}" aria-label="${esc(full)}">
     ${state === 'paid' ? `<span class="fc-chip__mark" aria-hidden="true">${ICONS.check}</span>` : state === 'due' ? '<span class="fc-chip__ring" aria-hidden="true"></span>' : ''}
     <span class="fc-chip__name">${esc(i.name)}</span>${changed ? '<span class="fc-chip__moved" aria-hidden="true">↷</span>' : ''}${i.parts ? `<small class="fc-chip__parts" aria-hidden="true">${i.parts}</small>` : ''}<b>${esc(money(Math.round(shown)))}</b></button>`;
 }
@@ -207,7 +213,7 @@ function balanceLine(rows, { id, height = 76, label = true, days = null, second 
       const i = rows.findIndex(r => d.date >= r.start && d.date < r.end), r = rows[i];
       const len = Math.max(1, (Date.parse(r.end) - Date.parse(r.start)) / 864e5), k = (Date.parse(d.date) - Date.parse(r.start)) / 864e5;
       const moves = d.moves.slice(0, 3).map(m => `${m.name} ${signed(m.amount)}`).join(' · ') + (d.moves.length > 3 ? ` · and ${d.moves.length - 3} more` : '');
-      pts.push({ f: (i + (k + 1) / len) / n, v: d.bills, w: dayAll(d), t: fmtShort(d.date), m: moves });
+      pts.push({ f: (i + (k + 1) / len) / n, v: d.bills, w: dayAll(d), t: fmtShort(d.date), m: moves, past: !!d.past });
     }
   } else {
     pts = [{ f: 0, v: rows[0].openingBills, w: rows[0].opening, t: 'Today', m: '' }, ...rows.map((r, i) => ({ f: (i + 0.5) / n, v: r.balanceBills, w: rowAll(r), t: `End of ${r.label}`, m: `In ${signed(r.in)} · Out ${signed(-r.out)}` }))];
@@ -220,7 +226,9 @@ function balanceLine(rows, { id, height = 76, label = true, days = null, second 
   const line = path('v'), lineAll = both ? path('w') : '';
   const zero = y(0), endX = (days ? 1 : pts.at(-1).f) * VW;
   const area = `${line} L${endX.toFixed(1)},${zero.toFixed(1)} L0,${zero.toFixed(1)} Z`;
-  let low = 1; pts.forEach((p, i) => { if (i && p.v < pts[low].v) low = i; });
+  // The lowest point is about what's ahead, not weeks already gone.
+  const ahead = pts.map((p, i) => i).filter(i => i && !pts[i].past);
+  let low = ahead[0] ?? 1; for (const i of ahead) if (pts[i].v < pts[low].v) low = i;
   const lp = pts[low];
   const lowLabel = `Lowest: ${balWords(lp.v)}`;
   const anchor = lp.f > 0.85 ? 'end' : lp.f < 0.15 ? 'start' : 'middle';
@@ -304,6 +312,7 @@ function yearRibbon(plan, months, days, { second, drillSet, ins }) {
       <p class="fc-year__all">${esc(words(endAll))} once ${second === 'budgets' ? 'budgets are' : 'budgets and buffers are'} spent</p>
       <button class="fc-year__low" data-act="drill" data-month="${lowMonth}" ${low.v < 0 ? 'data-short="true"' : ''}>
         <span class="fc-year__eyebrow">Tightest day</span><strong>${esc(words(low.v))}</strong><span>${esc(day(low.d.date))}</span></button>
+      ${(() => { const w = netWorth(plan); return w.have !== liquid(plan) || w.owe ? `<button class="fc-year__link fc-year__nw" data-act="accounts">Net worth ${w.total < 0 ? '−' : ''}${esc(money(Math.abs(Math.round(w.total))).replace('−', ''))}</button>` : ''; })()}
       ${ins ? `<div class="fc-year__stmt">${ins.unsorted ? `<button class="fc-year__link" data-act="sort">Sort ${ins.unsorted} ${ins.unsorted === 1 ? 'payment' : 'payments'} from your statement</button>`
         : `<button class="fc-year__link" data-act="spendingInsights">Unplanned spending: ${esc(money(Math.round(ins.unplanned.monthly)))} a month</button>`}</div>` : ''}
     </div>
@@ -336,7 +345,7 @@ function accountsCorner(plan) {
   const fmt = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   return `<button class="fc-corner" data-act="accounts" aria-label="In your accounts today: about ${esc(money(Math.round(cash)))}. Open your accounts.">
     <small>${stale ? 'Estimated today' : 'In your accounts'}</small><strong>${cash < 0 ? '−' : ''}${abs(cash)}</strong>${stale ? `<small>From ${esc(fmt(bt.asOf))}: ${esc(abs(bt.base))}</small>` : ''}
-    <small>${[debt ? `${abs(debt)} owed` : `${confirmed.length} ${confirmed.length === 1 ? 'account' : 'accounts'}`, waiting ? `${waiting} to confirm` : ''].filter(Boolean).join(' · ')}</small></button>`;
+    <small>${(() => { const w = netWorth(plan); return [w.have !== cash || w.owe ? `Net worth ${w.total < 0 ? '−' : ''}${abs(w.total)}` : `${confirmed.length} ${confirmed.length === 1 ? 'account' : 'accounts'}`, waiting ? `${waiting} to confirm` : ''].filter(Boolean).join(' · '); })()}</small></button>`;
 }
 
 /** The pay cycle a board's columns follow: only Months can run payday to payday. Weeks are always Monday to Sunday. */
@@ -352,7 +361,8 @@ function boardFrame(frame, plan, pos, ctx) {
   const cycle = boardCycle(frame, plan);
   const opts = { cycle, exclude: whatIf, includeProposed: !!ctx.withProposed };
   const drillSet = frame.horizon === 'year' ? ctx.drill : null;
-  const rows = project(plan, frame.horizon, from, { ...opts, drill: drillSet });
+  const rows = project(plan, frame.horizon, from, { ...opts, drill: drillSet, pastWeeks: frame.horizon === 'now' ? (cls === 'mobile' ? 2 : 4) : 0 });
+  const cur = Math.max(0, rows.findIndex(r => !r.past));
   const monthsOnly = drillSet?.size ? project(plan, frame.horizon, from, opts) : rows;
   const days = dailyBalances(plan, rows, opts);
   const detailed = frame.horizon === 'now' || frame.horizon === 'year';
@@ -370,14 +380,14 @@ function boardFrame(frame, plan, pos, ctx) {
     if (!t) return { html: '<span class="fc-board__none">—</span>', hidden: 0, total: null };
     const shown = !detailed ? [] : open(i) ? t.items : t.items.slice(0, CHIP_LIMIT);
     const meter = it => {
-      const spent = ctx.spent?.[it.id], item = tier === 'buffer' && spent != null && (i === 0 || (rows[i].week && rows[i].start <= from && from < rows[i].end)) ? plan.items.find(x => x.id === it.id) : null;
+      const spent = ctx.spent?.[it.id], item = tier === 'buffer' && spent != null && (i === cur || (rows[i].week && rows[i].start <= from && from < rows[i].end)) ? plan.items.find(x => x.id === it.id) : null;
       if (!item) return '';
       const budget = monthly(item), f = budget ? spent / budget : 1;
       return `<div class="fc-chip__meter" title="${esc(money(Math.round(spent)))} of ${esc(money(Math.round(budget)))} used this month">
         <div class="nb-meter" style="--nb-meter:${f.toFixed(3)}" ${f > 1 ? 'data-over="true"' : ''} role="meter" aria-valuenow="${Math.round(f * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(item.name)}: ${esc(money(Math.round(spent)))} of ${esc(money(Math.round(budget)))} used this month"><span class="nb-meter__fill"></span></div>
         <small>${esc(money(Math.round(spent)))} of ${esc(money(Math.round(budget)))}${f > 1 ? `, ${esc(money(Math.round(spent - budget)))} over` : ''}</small></div>`;
     };
-    return { html: shown.map(it => chipFor(it, { col: i, tier }) + meter(it)).join(''), hidden: detailed ? t.items.length - shown.length : 0, total: t.total };
+    return { html: shown.map(it => chipFor(it, { col: i, tier, current: i === cur }) + meter(it)).join(''), hidden: detailed ? t.items.length - shown.length : 0, total: t.total };
   };
   const moreBtn = (n, i, p) => `<button class="fc-board__more" data-act="expandCol" data-col="${i}" data-key="${esc(keyOf(i))}" aria-expanded="false" aria-label="Show ${n} more in ${esc(p.label)}">+${n} more</button>`;
   const totalBtn = (total, i, tier, p) => `<button class="fc-board__total" data-act="breakdown" data-col="${i}" data-tier="${tier}" aria-label="What makes up ${esc(money(Math.round(total)))} of ${esc(tierById(tier).label)} in ${esc(p.label)}">${esc(money(Math.round(total)))}</button>`;
@@ -388,14 +398,22 @@ function boardFrame(frame, plan, pos, ctx) {
     ? `<span class="nb-status nb-status--now nb-status--sm" aria-hidden="true"></span>${abs(p.balanceBills)} short` : `${esc(money(Math.round(p.balanceBills)))} left`}</span>
     ${Math.abs(allOf(p) - p.balanceBills) >= 0.5 || extra(p) ? `<span class="fc-board__bal fc-board__bal--all" ${allOf(p) < 0 ? 'data-short="true"' : ''} title="If ${esc(money(Math.round(p.balanceBills - allOf(p))))} of ${second === 'budgets' ? 'budgets' : 'budgets and buffers'} is spent from today to the end of ${esc(p.label)}">
       ${allOf(p) < 0 ? `${abs(allOf(p))} short` : `${esc(money(Math.round(allOf(p))))} left`} <small>${second === 'budgets' ? 'after budgets' : 'all in'}</small></span>` : ''}`;
+  const pastBalance = (p, i) => {
+    if (!hasAccounts) return '';
+    const cp = p.checkpoint, end = p.checkpoint?.date || [addDays(p.end, -1), addDays(from, -1)].sort()[0];
+    return `<span class="fc-board__bal" ${(cp ? cp.amount : p.balance) < 0 ? 'data-short="true"' : ''}>${balWords(cp ? cp.amount : p.balance)}</span>
+      ${cp ? `<span class="fc-board__yours">Your balance${Math.abs(p.gap) >= 1 ? ` · ${esc(money(Math.abs(Math.round(p.gap))))} not accounted for` : ''}</span>`
+        : p.gapSince && Math.abs(p.gap) >= 1 ? `<span class="fc-board__yours" title="The difference between what the payments explain and your later balance">${esc(money(Math.abs(Math.round(p.gap))))} ${p.gap > 0 ? 'more' : 'less'} than expected since your balance on ${esc(fmtDate(p.gapSince))}</span>` : ''}
+      <button class="fc-board__fix" data-act="checkpoint" data-date="${end}" data-amount="${cp ? cp.amount : Math.round(p.balance * 100) / 100}" data-label="${esc(p.label)}">${cp ? 'Change' : 'Correct it'}</button>`;
+  };
   const netBtn = (p, i) => !p.in && !p.out ? '' : `<button class="fc-board__net" data-act="breakdown" data-col="${i}" aria-label="Everything in ${esc(p.label)}">${p.net >= 0 ? '+' : '−'}${abs(p.net)}</button>`;
 
   const sum = (p, i) => !hasAccounts ? netBtn(p, i) : `<button class="fc-board__sum" data-act="breakdown" data-col="${i}" aria-label="${esc(p.label)}: start ${esc(money(Math.round(p.openingBills)))}, in ${esc(money(Math.round(p.in)))}, bills out ${esc(money(Math.round(p.outBills)))}${extra(p) ? `, budgets${second === 'all' ? ' and buffers' : ''} ${esc(money(Math.round(extra(p))))}` : ''}">
-      <span><small>${i === 0 ? 'Now' : 'Start'}</small>${p.openingBills < 0 ? '−' : ''}${abs(p.openingBills)}</span>
+      <span><small>${i === cur ? 'Now' : 'Start'}</small>${p.openingBills < 0 ? '−' : ''}${abs(p.openingBills)}</span>
       ${p.in ? `<span><small>In</small>+${abs(p.in)}</span>` : ''}${p.outBills ? `<span><small>Out</small>−${abs(p.outBills)}</span>` : ''}</button>`;
   // ---- phone: a week agenda, one card per period ----
   if (cls === 'mobile') {
-    const cards = rows.map((p, i) => {
+    const cardList = rows.map((p, i) => {
       const body = TIER_ROWS.map(tier => {
         const c = cellChips(p, i, tier);
         if (c.total == null) return '';
@@ -403,15 +421,21 @@ function boardFrame(frame, plan, pos, ctx) {
           <div class="fc-week__chips">${c.html}${c.hidden ? moreBtn(c.hidden, i, p) : ''}</div>${totalBtn(c.total, i, tier, p)}</div>`;
       }).join('');
       const evs = p.events.map(e => `<span class="fc-chip fc-chip--event"><span class="fc-chip__name">${esc(e.name)}</span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</b></span>`).join('');
-      return `<article class="fc-week${p.week ? ' fc-week--sub' : ''}" id="w-${esc(frame.id)}-${i}" aria-labelledby="wl-${esc(frame.id)}-${i}" ${i === 0 ? 'data-current="true"' : ''}>
-        <header class="fc-week__head"><span>${p.week && rows[i - 1]?.parent !== p.parent ? `<button class="fc-board__month" data-act="drill" data-month="${p.parent}" aria-expanded="true">${esc(monthsOnly[p.parent].label)}<span aria-hidden="true">×</span></button>` : ''}<span class="fc-week__label" id="wl-${esc(frame.id)}-${i}">${esc(p.label)}</span>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</span>${sum(p, i)}${balanceText(p)}</header>
+      return `<article class="fc-week${p.week ? ' fc-week--sub' : ''}${p.past ? ' fc-week--past' : ''}" id="w-${esc(frame.id)}-${i}" aria-labelledby="wl-${esc(frame.id)}-${i}" ${i === cur ? 'data-current="true"' : ''}>
+        <header class="fc-week__head"><span>${p.week && rows[i - 1]?.parent !== p.parent ? `<button class="fc-board__month" data-act="drill" data-month="${p.parent}" aria-expanded="true">${esc(monthsOnly[p.parent].label)}<span aria-hidden="true">×</span></button>` : ''}<span class="fc-week__label" id="wl-${esc(frame.id)}-${i}">${esc(p.label)}</span>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}${p.past ? `<small class="fc-board__pasttag">${p.actual ? 'From your statement' : 'Estimated'}</small>` : ''}</span>${sum(p, i)}${p.past ? pastBalance(p, i) : balanceText(p)}</header>
         ${body || '<p class="fc-small">Nothing in or out.</p>'}
         ${evs ? `<div class="fc-week__row"><span class="fc-week__tier">Coming up</span><div class="fc-week__chips">${evs}</div></div>` : ''}
         ${expanded?.has(keyOf(i)) && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" data-key="${esc(keyOf(i))}" aria-expanded="true">Show less</button>` : ''}
+        <button class="fc-week__add edit-only" data-act="addHere" data-col="${i}" data-tier="" data-start="${p.start}" data-end="${p.end}" data-past="${!!p.past}">${ICONS.plus}${p.past ? 'Add a transaction' : 'Add a one-off'}</button>
       </article>`;
-    }).join('');
+    });
+    const cardBounds = [0]; for (const c of cardList) cardBounds.push(cardBounds.at(-1) + c.length);
+    const cards = cardList.join('');
     const mRibbon = frame.horizon === 'year' && hasAccounts && plan.items.some(x => x.status === 'confirmed') ? yearRibbon(plan, monthsOnly, dailyBalances(plan, monthsOnly, opts), { second, drillSet, ins: ctx.ins }) : '';
-    return shell(frame, `${strip}${mRibbon || (hasAccounts ? balanceLine(rows, { id: frame.id, height: 72, days, second }) : '')}<div class="fc-agenda">${cards}</div>${empty}`, { pos, extraHead: seg });
+    // Past weeks sit behind one line, so the phone opens on this week.
+    const pastCount = rows.filter(r => r.past).length;
+    const agenda = pastCount ? `<details class="fc-agenda__past"><summary>Earlier weeks <small>${pastCount}, to check or correct</small></summary><div class="fc-agenda">${cards.slice(0, cardBounds[pastCount])}</div></details><div class="fc-agenda">${cards.slice(cardBounds[pastCount])}</div>` : `<div class="fc-agenda">${cards}</div>`;
+    return shell(frame, `${strip}${mRibbon || (hasAccounts ? balanceLine(rows, { id: frame.id, height: 72, days, second }) : '')}${agenda}${empty}`, { pos, extraHead: seg });
   }
 
   // ---- table: tier rows × period columns ----
@@ -422,15 +446,17 @@ function boardFrame(frame, plan, pos, ctx) {
     return canDrill ? `<button class="fc-board__label fc-board__label--drill" data-act="drill" data-month="${p.index ?? i}" aria-expanded="false" title="Open into weeks">${esc(p.label)}<span class="fc-board__chev" aria-hidden="true">›</span></button>`
       : `<span class="fc-board__label">${esc(p.label)}</span>`;
   };
-  const head = (p, i) => `<div class="fc-board__head${colClass(i)}${i === 0 ? ' is-current' : ''}" role="columnheader">
+  const head = (p, i) => `<div class="fc-board__head${colClass(i)}${i === cur ? ' is-current' : ''}${rows[i].past ? ' is-past' : ''}" role="columnheader">
       ${label(p, i)}${p.sub ? `<span class="fc-board__sub">${esc(p.sub)}</span>` : ''}
-      ${sum(p, i)}${balanceText(p)}
+      ${p.past ? `<span class="fc-board__pasttag">${p.actual && p.estimated ? 'Statement and estimate' : p.actual ? 'From your statement' : 'Estimated'}</span>` : ''}
+      ${sum(p, i)}${p.past ? pastBalance(p, i) : balanceText(p)}
       ${expanded?.has(keyOf(i)) && !frame.showAll ? `<button class="fc-board__less" data-act="collapseCol" data-col="${i}" data-key="${esc(keyOf(i))}" aria-expanded="true">Show less</button>` : ''}
     </div>`;
   const cell = (p, i, tier, r) => {
     const c = cellChips(p, i, tier);
-    return `<div class="fc-board__cell${colClass(i)}${i === 0 ? ' is-current' : ''}" role="cell" data-drop-cell data-col="${i}" data-tier="${tier}" data-r="${r}" data-c="${i}" tabindex="${r === 0 && i === 0 ? 0 : -1}">
-      ${c.html}${c.hidden ? moreBtn(c.hidden, i, p) : ''}${c.total != null ? totalBtn(c.total, i, tier, p) : ''}</div>`;
+    return `<div class="fc-board__cell${colClass(i)}${i === cur ? ' is-current' : ''}${rows[i].past ? ' is-past' : ''}" role="cell" data-drop-cell data-col="${i}" data-tier="${tier}" data-r="${r}" data-c="${i}" tabindex="${r === 0 && i === cur ? 0 : -1}">
+      ${c.html}${c.hidden ? moreBtn(c.hidden, i, p) : ''}${c.total != null ? totalBtn(c.total, i, tier, p) : ''}
+      <button class="fc-board__plus edit-only" data-act="addHere" data-col="${i}" data-tier="${tier}" data-start="${p.start}" data-end="${p.end}" data-past="${!!p.past}" aria-label="Add ${p.past ? 'a transaction' : 'a one-off'} to ${esc(tierById(tier).label)} in ${esc(p.label)}" title="Add here">${ICONS.plus}</button></div>`;
   };
   const eventCell = (p, i) => `<div class="fc-board__cell${colClass(i)}" role="cell" data-r="${TIER_ROWS.length}" data-c="${i}" tabindex="-1">${p.events.map(e => `<span class="fc-chip fc-chip--event"><span class="fc-chip__name">${esc(e.name)}</span><b>${e.direction === 'in' ? '+' : '−'}${esc(money(e.amount).replace('−', ''))}</b></span>`).join('') || '<span class="fc-board__none">—</span>'}</div>`;
   const showYear = frame.horizon === 'year' && hasAccounts && plan.items.some(x => x.status === 'confirmed');
@@ -438,7 +464,7 @@ function boardFrame(frame, plan, pos, ctx) {
   const grid = `${strip}${ribbon}
     <div class="fc-board__scroll"><div class="fc-board" role="table" aria-label="${esc(frameTitle(frame))}" style="grid-template-columns:${BOARD_GUTTER_W}px repeat(${rows.length}, minmax(${BOARD_COL_W}px, 1fr))">
       <div class="fc-board__corner" role="columnheader">${accountsCorner(plan)}</div>${rows.map(head).join('')}
-      ${hasAccounts ? `<div class="fc-board__gutter fc-board__gutter--balance" role="rowheader"><span>Balance</span></div><div class="fc-board__balance" role="cell">${balanceLine(rows, { id: frame.id, days, second })}</div>` : ''}
+      ${hasAccounts && !(showYear && !drillSet?.size) ? `<div class="fc-board__gutter fc-board__gutter--balance" role="rowheader"><span>Balance</span></div><div class="fc-board__balance" role="cell">${balanceLine(rows, { id: frame.id, days, second })}</div>` : ''}
       ${TIER_ROWS.map((tid, r) => `<div class="fc-board__gutter" role="rowheader"><button data-act="drawer" data-tier="${tid}" aria-label="All of ${esc(tierById(tid).label)}">${esc(tierById(tid).label)}</button></div>${rows.map((p, i) => cell(p, i, tid, r)).join('')}`).join('')}
       <div class="fc-board__gutter" role="rowheader"><span>Coming up</span></div>${rows.map(eventCell).join('')}
     </div></div>${empty}`;

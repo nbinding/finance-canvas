@@ -17,7 +17,15 @@ export const TIERS = [
 ];
 export const tierById = id => TIERS.find(t => t.id === id);
 
-export const ACCOUNT_TYPES = { current: 'Current account', savings: 'Savings', cash: 'Cash or wallet', credit: 'Credit card', loan: 'Loan or overdraft' };
+export const ACCOUNT_TYPES = {
+  current: 'Current account', savings: 'Savings', cash: 'Cash or wallet',
+  investment: 'Investments', pension: 'Pension', property: 'Property',
+  credit: 'Credit card or credit line', loan: 'Loan', mortgage: 'Mortgage',
+};
+/** Debts are held as what's owed (a positive number). Investments, pensions and property count towards net worth, not money to spend. */
+export const DEBT_TYPES = ['credit', 'loan', 'mortgage'];
+export const SPENDABLE_TYPES = ['current', 'savings', 'cash'];
+export const isDebt = a => DEBT_TYPES.includes(a?.type ?? a);
 export const SOURCES = { manual: 'Typed in', import: 'From a statement', assistant: 'From your assistant', bank: 'From your bank', sample: 'Example' };
 export const FRAME_KINDS = ['runway', 'tier', 'board', 'events', 'list', 'note', 'sticky'];
 
@@ -94,9 +102,11 @@ export function cleanAccount(raw = {}, defaults = {}) {
     name: str(raw.name) || 'Account',
     type: oneOf(raw.type, Object.keys(ACCOUNT_TYPES), 'current'),
     // Cards and loans: what's owed, as a positive number. Other accounts can be negative (overdrawn).
-    balance: ['credit', 'loan'].includes(raw.type) ? num(raw.balance) : signed(raw.balance),
+    balance: DEBT_TYPES.includes(raw.type) ? num(raw.balance) : signed(raw.balance),
     liquid: raw.liquid !== false,
-    countOwed: ['credit', 'loan'].includes(raw.type) && raw.countOwed === true ? true : undefined,
+    countOwed: DEBT_TYPES.includes(raw.type) && raw.countOwed === true ? true : undefined,
+    // A credit card or credit line can have a limit, to show what's still available.
+    limit: raw.type === 'credit' && num(raw.limit) ? num(raw.limit) : undefined,
     asOf: date(raw.asOf),
     status: oneOf(raw.status, STATUSES, defaults.status || 'confirmed'),
     source: oneOf(raw.source, Object.keys(SOURCES), defaults.source || 'manual'),
@@ -203,7 +213,7 @@ export function defaultFrames() {
 
 export function createPlan(name = 'My plan') {
   const now = new Date().toISOString();
-  return { format: FORMAT, version: VERSION, meta: { name, createdAt: now, updatedAt: now }, settings: { inflation: 0.025 }, accounts: [], items: [], events: [], overrides: {}, transactions: [], sortRules: {}, frames: defaultFrames(), layouts: {} };
+  return { format: FORMAT, version: VERSION, meta: { name, createdAt: now, updatedAt: now }, settings: { inflation: 0.025 }, accounts: [], items: [], events: [], overrides: {}, transactions: [], sortRules: {}, checkpoints: [], frames: defaultFrames(), layouts: {} };
 }
 
 /** Turn any parsed JSON into a valid plan, or throw a message a person can act on. */
@@ -228,6 +238,7 @@ export function normalisePlan(raw) {
     events: (raw.events || []).slice(0, 500).map(e => cleanEvent(e)),
     overrides: cleanOverrides(raw.overrides),
     transactions: cleanTransactions(raw.transactions),
+    checkpoints: (Array.isArray(raw.checkpoints) ? raw.checkpoints : []).slice(-500).map(c => (date(c?.date) && Number.isFinite(Number(c.amount)) ? { date: c.date, amount: signed(c.amount) } : null)).filter(Boolean),
     sortRules: cleanRules(raw.sortRules),
     frames,
     layouts: cleanLayouts(raw.layouts, new Set(frames.map(f => f.id))),
