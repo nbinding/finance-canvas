@@ -726,6 +726,7 @@ function accountDialog(acc) {
       ${field('Name', `<input class="nb-input" name="name" value="${esc(a.name)}" placeholder="e.g. Everyday account" autocomplete="off" data-nb-autofocus>`)}
       ${field('Type', `<select class="nb-select" name="type">${Object.entries(ACCOUNT_TYPES).map(([k, l]) => `<option value="${k}" ${k === a.type ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
       ${moneyField('balance', a.balance ? Math.abs(a.balance) : '', 'Balance <small>(for cards and loans, what you owe)</small>')}
+      ${field('Balance on', `<input class="nb-input" type="date" name="asOf" value="${today()}" max="${today()}">`, a.asOf ? `Last updated ${esc(updatedWords(a.asOf))}. If this balance is from an earlier day, change the date: anything due since is taken off.` : 'Not updated before. If this balance is from an earlier day, change the date.')}
       <label class="nb-choice" data-for="cash"><input type="checkbox" name="overdrawn" ${a.balance < 0 ? 'checked' : ''}><span class="nb-choice__text"><strong>This account is overdrawn</strong><small>The balance is below zero.</small></span></label>
       <label class="nb-choice" data-for="cash"><input type="checkbox" name="liquid" ${a.liquid ? 'checked' : ''}><span class="nb-choice__text"><strong>Count this as money available</strong><small>Untick for savings you can’t reach, like a fixed-term bond.</small></span></label>
       <label class="nb-field" data-for="credit"><span class="nb-field__label">Credit limit <small>(optional)</small></span><input class="nb-input" name="limit" inputmode="decimal" value="${a.limit || ''}" placeholder="0" autocomplete="off"></label>
@@ -749,7 +750,7 @@ function accountDialog(acc) {
     const fd = new FormData(form);
     const amount = Math.abs(Number(String(fd.get('balance') || '0').replace(/[£,\s−-]/g, '')) || 0);
     const debt = isDebt(fd.get('type'));
-    const next = cleanAccount({ ...a, name: fd.get('name'), type: fd.get('type'), balance: !debt && fd.get('overdrawn') ? -amount : amount, liquid: !!fd.get('liquid'), countOwed: debt && !!fd.get('countOwed'), limit: fd.get('limit'), status: 'confirmed', asOf: today() });
+    const next = cleanAccount({ ...a, name: fd.get('name'), type: fd.get('type'), balance: !debt && fd.get('overdrawn') ? -amount : amount, liquid: !!fd.get('liquid'), countOwed: debt && !!fd.get('countOwed'), limit: fd.get('limit'), status: 'confirmed', asOf: (fd.get('asOf') && fd.get('asOf') <= today() ? fd.get('asOf') : today()) });
     close();
     commit(p => { const i = p.accounts.findIndex(x => x.id === a.id); if (i >= 0) p.accounts[i] = next; else p.accounts.push(next); }, isNew ? 'Account added' : 'Saved');
   });
@@ -1289,7 +1290,7 @@ function accountsDialog() {
   const p = state.plan;
   const row = a => `<li><button class="fc-account" data-account="${esc(a.id)}" data-status="${esc(a.status)}">
       ${a.status === 'proposed' ? '<span class="nb-status nb-status--later nb-status--sm" aria-hidden="true">?</span>' : ''}
-      <span class="fc-account__name">${esc(a.name)}<small>${esc(ACCOUNT_TYPES[a.type])}${a.source !== 'manual' ? ' · ' + esc(SOURCES[a.source]) : ''}${a.status === 'proposed' ? ' · Suggested, not counted yet' : ''}${a.liquid === false && !isDebt(a) ? ' · Not counted as available' : ''}${a.countOwed ? ' · Taken off your money' : ''}</small></span>
+      <span class="fc-account__name">${esc(a.name)}<small>${esc(ACCOUNT_TYPES[a.type])}${a.source !== 'manual' ? ' · ' + esc(SOURCES[a.source]) : ''}${a.status === 'proposed' ? ' · Suggested, not counted yet' : ''}${a.liquid === false && !isDebt(a) ? ' · Not counted as available' : ''}${a.countOwed ? ' · Taken off your money' : ''} · ${a.asOf ? `Updated ${esc(updatedWords(a.asOf))}` : 'Never updated'}</small></span>
       <span class="fc-account__bal">${isDebt(a) ? 'owe ' : ''}${esc(money(a.balance))}${a.limit ? `<small>${esc(money(Math.max(0, a.limit - a.balance)))} available</small>` : ''}</span></button></li>`;
   const w = netWorth(p);
   const groups = [
@@ -1316,6 +1317,14 @@ function accountsDialog() {
 }
 
 // ---------- correcting the past, adding to a week ----------
+/** '8 Dec (4 days ago)', 'today', 'yesterday'. */
+function updatedWords(d) {
+  const n = daysBetween(d, today());
+  if (n <= 0) return 'today';
+  if (n === 1) return 'yesterday';
+  const date = new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return `${date} (${n} days ago)`;
+}
 const fmtDayLong = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
 /** Correct a week's closing balance with what the bank really said. It becomes the anchor for everything after it. */

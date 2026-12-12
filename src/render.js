@@ -337,6 +337,7 @@ function yearRibbon(plan, months, days, { second, drillSet, ins }) {
 }
 
 /** The board's corner: what's in the accounts today, which every column's balance starts from. */
+const from0 = () => new Date().toISOString().slice(0, 10);
 function accountsCorner(plan) {
   const confirmed = plan.accounts.filter(a => a.status === 'confirmed'), waiting = plan.accounts.filter(a => a.status === 'proposed').length;
   if (!confirmed.length) return `<button class="fc-corner" data-act="accounts"><small>Your accounts</small><strong>Add them</strong><small>${waiting ? `${waiting} waiting to confirm` : 'so the weeks start from real money'}</small></button>`;
@@ -344,7 +345,7 @@ function accountsCorner(plan) {
   const stale = bt.asOf && bt.days >= 2;
   const fmt = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   return `<button class="fc-corner" data-act="accounts" aria-label="In your accounts today: about ${esc(money(Math.round(cash)))}. Open your accounts.">
-    <small>${stale ? 'Estimated today' : 'In your accounts'}</small><strong>${cash < 0 ? '−' : ''}${abs(cash)}</strong>${stale ? `<small>From ${esc(fmt(bt.asOf))}: ${esc(abs(bt.base))}</small>` : ''}
+    <small>${stale ? 'Estimated today' : 'In your accounts'}</small><strong>${cash < 0 ? '−' : ''}${abs(cash)}</strong>${bt.asOf ? `<small>${stale ? `Last updated ${esc(fmt(bt.asOf))}: ${esc(abs(bt.base))}` : `Updated ${bt.asOf === from0() ? 'today' : esc(fmt(bt.asOf))}`}</small>` : ''}
     <small>${(() => { const w = netWorth(plan); return [w.have !== cash || w.owe ? `Net worth ${w.total < 0 ? '−' : ''}${abs(w.total)}` : `${confirmed.length} ${confirmed.length === 1 ? 'account' : 'accounts'}`, waiting ? `${waiting} to confirm` : ''].filter(Boolean).join(' · '); })()}</small></button>`;
 }
 
