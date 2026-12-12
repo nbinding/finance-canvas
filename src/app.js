@@ -599,7 +599,7 @@ const sentence = s => (s ? (/[.!?]$/.test(s.trim()) ? s.trim() : s.trim() + '.')
 
 function itemDialog(item, defaults = {}, { openCancel = false } = {}) {
   const isNew = !item;
-  const it = item || cleanItem({ tier: defaults.tier || 'must', frequency: defaults.frequency || 'monthly', name: defaults.name || '' });
+  const it = item || cleanItem({ tier: defaults.tier || 'must', frequency: defaults.frequency || 'monthly', name: defaults.name || '', ...(defaults.nextDate ? { nextDate: defaults.nextDate } : {}) });
   const memberOf = new Set(lists().filter(l => l.members.includes(it.id) || (!item && defaults.list === l.id)).map(l => l.id));
   const close = dialog(isNew ? 'Add a cost or money in' : it.name, `
     <form class="nb-stack fc-form" id="itemform" novalidate>
@@ -1359,6 +1359,9 @@ function checkpointDialog({ date, amount, label }) {
 function addHereDialog({ tier, start, end, past }) {
   const isPast = past === 'true', last = addDays(end, -1);
   const def = isPast ? last : (start > today() ? start : today());
+  // This week and later: the same dialog as the toolbar's Add, set to this row, just once, on a date in this week.
+  // Past weeks record what actually happened, so they keep the transaction form below.
+  if (!isPast) return itemDialog(null, { tier: tier || 'buffer', frequency: 'once', nextDate: def });
   const outTiers = TIERS.filter(x => x.id !== 'income');
   const startIn = tier === 'income';
   const items = state.plan.items.filter(i => i.status !== 'cancelled');
