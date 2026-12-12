@@ -1357,30 +1357,55 @@ function checkpointDialog({ date, amount, label }) {
 function addHereDialog({ tier, start, end, past }) {
   const isPast = past === 'true', last = addDays(end, -1);
   const def = isPast ? last : (start > today() ? start : today());
-  const tiers = tier ? [tierById(tier)] : TIERS;
+  const outTiers = TIERS.filter(x => x.id !== 'income');
+  const startIn = tier === 'income';
+  const items = state.plan.items.filter(i => i.status !== 'cancelled');
+  // In the past, say what it was part of (a bill or budget in this row) or that it was ad hoc.
+  const partOf = tid => {
+    const list = items.filter(i => i.tier !== 'income' && (!tid || i.tier === tid));
+    const firstDefault = tid === 'buffer' ? list.find(i => !i.cushion) : null;
+    return `<option value="">Unplanned (ad hoc)</option>${list.map(i => `<option value="${esc(i.id)}" ${firstDefault?.id === i.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}`;
+  };
   const close = dialog(isPast ? 'Add a transaction' : 'Add a one-off', `<form class="nb-stack fc-form" id="ahform" novalidate>
       <p class="nb-small">${isPast ? `Something that went in or out between ${esc(fmtLong(start))} and ${esc(fmtLong(last))}.` : `A one-off between ${esc(fmtLong(start))} and ${esc(fmtLong(last))}. For something regular, use Add a cost or money in.`}</p>
+      <fieldset class="fc-fieldset"><legend class="nb-sr-only">Money out or in</legend><div class="nb-segmented" role="radiogroup">
+        <label class="fc-seg-radio"><input type="radio" name="dir" value="out" ${startIn ? '' : 'checked'}><span>Money out</span></label>
+        <label class="fc-seg-radio"><input type="radio" name="dir" value="in" ${startIn ? 'checked' : ''}><span>Money in</span></label></div></fieldset>
       ${field('What was it?', '<input class="nb-input" name="name" autocomplete="off" data-nb-autofocus>')}
       ${moneyField('amount', '', 'Amount')}
       ${field('Date', `<input class="nb-input" type="date" name="date" value="${def}" min="${start}" max="${last}">`)}
-      ${tiers.length > 1 ? field('Row', `<select class="nb-select" name="tier">${TIERS.map(x => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</select>`) : `<input type="hidden" name="tier" value="${tier}">`}
-      ${isPast && (tier === 'buffer' || !tier) ? `<fieldset class="fc-fieldset"><legend class="nb-field__label">Was it planned?</legend><div class="nb-segmented" role="radiogroup">
-        <label class="fc-seg-radio"><input type="radio" name="kind" value="budget" checked><span>Part of a budget</span></label><label class="fc-seg-radio"><input type="radio" name="kind" value="unplanned"><span>Unplanned</span></label></div></fieldset>` : ''}
+      <div data-dir="out" class="nb-stack">
+        ${field('Row', `<select class="nb-select" name="tier">${outTiers.map(x => `<option value="${x.id}" ${x.id === (tier && tier !== 'income' ? tier : 'buffer') ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`)}
+        ${isPast ? field('Part of', `<select class="nb-select" name="item">${partOf(tier && tier !== 'income' ? tier : 'buffer')}</select>`, 'A bill or budget it belongs to, or ad hoc spending.') : ''}
+      </div>
+      <div data-dir="in" class="nb-stack">
+        ${isPast ? field('Part of', `<select class="nb-select" name="income"><option value="">Ad hoc money in (a refund, a sale, a gift)</option>${items.filter(i => i.tier === 'income').map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('')}</select>`) : '<p class="nb-small">It goes in Money in, as a one-off.</p>'}
+      </div>
       <p class="nb-field__error" id="aherr" role="alert" hidden></p>
       <div class="nb-dialog__actions"><button class="nb-button">Add</button></div>
     </form>`);
   const form = $('#ahform'); wireWords(form);
+  const dir = () => form.querySelector('[name="dir"]:checked').value;
+  const sync = () => form.querySelectorAll('[data-dir]').forEach(el => { el.hidden = el.dataset.dir !== dir(); });
+  form.addEventListener('change', e => {
+    if (e.target.name === 'dir') sync();
+    if (e.target.name === 'tier' && isPast) form.item.innerHTML = partOf(e.target.value);
+  });
+  sync();
   form.addEventListener('submit', e => {
     e.preventDefault();
-    const fd = new FormData(form), name = String(fd.get('name') || '').trim(), v = Math.abs(Number(String(fd.get('amount')).replace(/[£,\s]/g, ''))), d = fd.get('date'), tr = fd.get('tier');
+    const fd = new FormData(form), name = String(fd.get('name') || '').trim(), v = Math.abs(Number(String(fd.get('amount')).replace(/[£,\s]/g, ''))), d = fd.get('date');
+    const isIn = dir() === 'in', tr = isIn ? 'income' : fd.get('tier');
     const err = $('#aherr');
     if (!name || !v || !(d >= start && d < end)) { err.textContent = !name ? 'Give it a name.' : !v ? 'Add the amount.' : 'Pick a date in this week.'; err.hidden = false; return; }
     close();
+    const done = `Added ${name}${isIn ? ' (money in)' : ''} on ${fmtLong(d)}`;
     if (isPast) {
-      const kind = tr === 'income' ? 'income' : tr === 'buffer' ? (fd.get('kind') || 'budget') : 'bill';
-      const match = kind === 'budget' ? state.plan.items.find(i => i.tier === 'buffer' && !i.cushion) : null;
-      commit(p => { (p.transactions ||= []).push({ id: uid(), date: d, description: name, amount: tr === 'income' ? v : -v, sort: { kind, ...(match ? { itemId: match.id } : {}) } }); }, `Added ${name} on ${fmtLong(d)}`);
-    } else commit(p => { p.items.push(cleanItem({ name, amount: v, frequency: 'once', tier: tr, nextDate: d })); }, `Added ${name} on ${fmtLong(d)}`);
+      const link = isIn ? fd.get('income') : fd.get('item');
+      const it = link ? items.find(i => i.id === link) : null;
+      const sort = isIn ? { kind: 'income', ...(it ? { itemId: it.id } : {}) } : it ? { kind: it.tier === 'buffer' ? 'budget' : 'bill', itemId: it.id } : { kind: 'unplanned' };
+      commit(p => { (p.transactions ||= []).push({ id: uid(), date: d, description: name, amount: isIn ? v : -v, sort }); }, done);
+    } else commit(p => { p.items.push(cleanItem({ name, amount: v, frequency: 'once', tier: tr, nextDate: d })); }, done);
   });
 }
 

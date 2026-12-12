@@ -844,3 +844,4 @@ body[data-cls="mobile"] .fc-week .fc-chip__name { white-space: normal; overflow-
 .fc-agenda__past[open] > summary::after { content: '−'; }
 .fc-agenda__past small { font-weight: 400; color: var(--nb-muted); }
 .fc-agenda__past .fc-agenda { padding-top: 0; }
+[data-dir][hidden] { display: none !important; }
