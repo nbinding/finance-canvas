@@ -67,6 +67,10 @@ Opening `index.html` straight from disk mostly works. The example plans need a s
   - Each choice teaches the payee, so its other transactions are sorted too.
   - **What your spending says** turns the results into one-tap plan fixes: real budget costs, unplanned spending, bills that changed.
   - Budgets show this month's use as a meter.
+- **Import your own transactions (CSV):** *File → Download a CSV template* gives you Date, Merchant, Description, Amount and Category columns, with your own bill names as examples.
+  - **Category** decides where each row goes: a bill or budget name attaches it to that bill or budget; *Ad hoc* (or *unplanned*, *one-off*) is unplanned spending; *Income* is money in; *Transfer* isn't spending.
+  - Amounts can all be positive.
+  - Unrecognised categories are left for you to sort.
 - **Import a bank statement** (*Add* or *File → Import a bank statement…*, or drop the file on the page): a CSV or OFX/QFX download from your bank's website.
   - It's read in the browser, nothing is uploaded, and only the payments you tick are kept.
   - It finds regular payments and income, guesses each one's row and next date, and turns supermarket and fuel spending into weekly budgets.

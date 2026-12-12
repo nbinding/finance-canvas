@@ -19,7 +19,7 @@ test('reads a paid in / paid out CSV with a balance column', () => {
 
 test('reads a signed-amount CSV (Monzo / Starling style)', () => {
   const { transactions } = readCSV('Transaction ID,Date,Time,Type,Name,Emoji,Category,Amount\ntx1,05/12/2026,09:00,Card payment,Netflix,,Entertainment,-10.99\n');
-  assert.deepEqual(transactions, [{ date: '2026-12-05', description: 'Netflix', amount: -10.99 }]);
+  assert.deepEqual(transactions, [{ date: '2026-12-05', description: 'Netflix', amount: -10.99, category: 'Entertainment' }]);
 });
 
 test('reads OFX', () => {
@@ -49,4 +49,11 @@ test('finds regular payments, income and everyday budgets', () => {
   assert.equal(by('netflix').tier, 'nice');
   assert.deepEqual([by('tesco').tier, by('tesco').frequency], ['buffer', 'weekly']);
   assert.equal(by('one off'), undefined, 'a single payment is not regular');
+});
+
+test('a simple CSV: merchant, description, positive amounts, category', () => {
+  const csv = 'Date,Merchant,Description,Amount,Category\n05/12/2026,Octopus Energy,DD OCTOPUS,112.00,Octopus Energy\n06/12/2026,Costa,Card payment,4.20,Ad hoc\n28/11/2026,Acme,Salary,1890,Income\n';
+  const { transactions } = readCSV(csv);
+  assert.deepEqual(transactions.map(t => [t.description, t.amount, t.category]), [['Octopus Energy', -112, 'Octopus Energy'], ['Costa', -4.2, 'Ad hoc'], ['Acme', 1890, 'Income']]);
+  assert.equal(transactions[0].detail, 'DD OCTOPUS');
 });

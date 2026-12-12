@@ -19,7 +19,7 @@ import { frame as renderFrame, frameTitle, ICONS, per, card, boardCycle } from '
 import { createStage } from './stage.js';
 import { ASSISTANT_PROMPT } from './assistant.js';
 import { readStatement, findRegular } from './statement.js';
-import { autoSort, sortOne, insights, KINDS } from './spending.js';
+import { autoSort, sortOne, insights, KINDS, sortByCategory } from './spending.js';
 
 const KEY = 'finance-canvas:plan';
 // Shortcut hints match the keyboard: ⌘ on Apple devices, Ctrl elsewhere.
@@ -423,7 +423,8 @@ function fileMenu(anchor) {
   openMenu(anchor, [
     { label: 'Save a copy…', hint: 'Download your plan as a file', kbd: KBD('S'), run: exportPlan },
     { label: 'Open a plan file…', kbd: KBD('O'), run: () => $('#fileinput').click() },
-    { label: 'Import a bank statement…', hint: 'CSV or OFX', run: pickStatement },
+    { label: 'Import transactions…', hint: 'A CSV of your own, or a bank statement (CSV or OFX)', run: pickStatement },
+    { label: 'Download a CSV template', hint: 'Date, Merchant, Description, Amount, Category', run: downloadTemplate },
     { label: 'Bring in from your AI assistant…', run: assistantDialog },
     '-',
     { heading: 'Explore an example' },
@@ -477,7 +478,7 @@ function addMenu(anchor) {
     { label: 'An account…', run: () => accountDialog(null) },
     { label: 'Something coming up…', hint: 'A one-off on a date, like a settlement', run: () => eventDialog(null) },
     '-',
-    { label: 'Import a bank statement…', hint: 'CSV or OFX from your bank’s website', run: pickStatement },
+    { label: 'Import transactions…', hint: 'A CSV of your own, or a bank statement (CSV or OFX)', run: pickStatement },
     { label: 'Suggestions from your AI assistant…', run: assistantDialog },
   ]);
   openMenu(anchor, [
@@ -1655,22 +1656,47 @@ $('#statementinput').addEventListener('change', e => { readFile(e.target.files[0
 const pickStatement = () => $('#statementinput').click();
 
 /**
+ * A CSV template for keeping your own list of transactions: Date, Merchant, Description, Amount, Category.
+ * The example rows use the plan's own bill and budget names, so the Category column matches straight away.
+ */
+function downloadTemplate() {
+  const items = state.plan.items.filter(i => i.status !== 'cancelled');
+  const bill = items.find(i => !['income', 'buffer'].includes(i.tier)), budget = items.find(i => i.tier === 'buffer' && !i.cushion), pay = items.find(i => i.tier === 'income');
+  const d = n => { const x = new Date(today() + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - n); return x.toLocaleDateString('en-GB', { timeZone: 'UTC' }); };
+  const q = s => /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const rows = [
+    ['Date', 'Merchant', 'Description', 'Amount', 'Category'],
+    [d(9), bill?.name || 'Octopus Energy', 'Direct debit', (bill?.amount || 96).toFixed(2), bill?.name || 'Octopus Energy'],
+    [d(6), 'Tesco', 'Card payment', '64.20', budget?.name || 'Food shop'],
+    [d(5), 'Costa Coffee', 'Card payment', '4.20', 'Ad hoc'],
+    [d(3), pay?.name || 'Employer', 'Salary', (pay?.amount || 1890).toFixed(2), 'Income'],
+    [d(2), 'My savings', 'Transfer to savings', '100.00', 'Transfer'],
+  ];
+  const blob = new Blob([rows.map(r => r.map(q).join(',')).join('\n') + '\n'], { type: 'text/csv' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'finance-canvas-transactions.csv' });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('Template saved. Amounts can be positive; Category is a bill or budget name, Ad hoc, Income or Transfer.', 5000);
+}
+
+/**
  * Import a bank statement: read it here in the browser, find the regular payments and income, and offer them as
  * suggestions to tick (and the latest balance, if the statement has one). Nothing is uploaded anywhere.
  */
 function statementDialog(text, name) {
   let parsed;
   try { parsed = readStatement(text, name); } catch (e) { toast(e.message, 5000); return; }
-  const found = findRegular(parsed.transactions);
+  const withCat = parsed.transactions.filter(x => x.category).length;
+  const catPreview = withCat ? sortByCategory(state.plan, parsed.transactions) : null;
+  const found = findRegular(parsed.transactions.filter(x => !x.category || !/ad ?-?hoc|unplanned|one-?off|transfer/i.test(x.category)));
   const dates = parsed.transactions.map(t => t.date).sort();
   const known = new Set(state.plan.items.map(i => i.ref).filter(Boolean));
   const already = f => known.has(f.ref) || state.plan.items.some(i => i.name.toLowerCase() === f.name.toLowerCase() && Math.abs(i.amount - f.amount) < 0.01);
   const accounts = state.plan.accounts.filter(a => !isDebt(a));
-  const close = dialog('Import a bank statement', `<form class="nb-stack" id="stform">
-      <p class="nb-small">${parsed.transactions.length} transactions from ${esc(fmtLong(dates[0]))} to ${esc(fmtLong(dates.at(-1)))}. We found ${found.length} regular ${found.length === 1 ? 'payment' : 'payments'}. Untick anything you don’t want. They’ll arrive as suggestions for you to check.</p>
+  const close = dialog('Import transactions', `<form class="nb-stack" id="stform">
+      <p class="nb-small">${parsed.transactions.length} transactions from ${esc(fmtLong(dates[0]))} to ${esc(fmtLong(dates.at(-1)))}.${catPreview ? ` Your Category column sorts ${catPreview.matched} of them${catPreview.unmatched.length ? `; ${esc(catPreview.unmatched.slice(0, 4).join(', '))}${catPreview.unmatched.length > 4 ? ' and others' : ''} ${catPreview.unmatched.length === 1 ? 'isn’t' : 'aren’t'} in your plan, so you’ll sort those` : ''}.` : ''} ${found.length ? ` We found ${found.length} regular ${found.length === 1 ? 'payment' : 'payments'}. Untick anything you don’t want. They’ll arrive as suggestions for you to check.` : ''}</p>
       ${found.length ? `<ul class="nb-choices fc-review">${found.map((f, i) => `<li><label class="nb-choice"><input type="checkbox" name="f" value="${i}" ${already(f) ? '' : 'checked'}>
         <span class="nb-choice__text"><strong>${esc(f.name)} · ${esc(money(f.amount))} ${esc(per(f.frequency))}</strong><small>${esc(tierById(f.tier).label)} · ${esc(f.reason)}${already(f) ? ' · Already in your plan' : ''}</small></span></label></li>`).join('')}</ul>`
-        : '<p class="fc-empty">No regular payments found. Statements covering at least 2 to 3 months work best.</p>'}
+        : catPreview ? '' : '<p class="fc-empty">No regular payments found. Statements covering at least 2 to 3 months work best.</p>'}
       ${parsed.balance ? `<fieldset class="fc-fieldset"><legend class="nb-field__label">Balance on ${esc(fmtLong(parsed.balance.date))}: ${esc(money(parsed.balance.amount))}</legend>
         <select class="nb-select" name="bal">
           <option value="">Don’t use it</option>
@@ -1678,9 +1704,11 @@ function statementDialog(text, name) {
           <option value="new" ${accounts.length ? '' : 'selected'}>Add as a new account</option>
         </select></fieldset>` : ''}
       <label class="nb-choice"><input type="checkbox" name="keep" checked><span class="nb-choice__text"><strong>Keep the transactions so I can sort my spending</strong><small>Into bills, budgets and unplanned spending, to see what your plan is missing. They stay on this device.</small></span></label>
-      <div class="nb-privacy">${ICONS.lock}<p>The statement is read in this browser and isn’t uploaded anywhere.</p></div>
+      <div class="nb-privacy">${ICONS.lock}<p>The file is read in this browser and isn’t uploaded anywhere.</p></div>
       <div class="nb-dialog__actions"><button class="nb-button">Add to my plan</button></div>
+      ${catPreview ? '' : '<p class="nb-small">Keeping your own list in a spreadsheet? <button type="button" class="nb-text-button" data-do="template">Download a CSV template</button> with a Category column to sort as you import.</p>'}
     </form>`, { wide: true });
+  $('#stform').addEventListener('click', e => { if (e.target.closest('[data-do="template"]')) downloadTemplate(); });
   $('#stform').addEventListener('submit', e => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -1693,7 +1721,8 @@ function statementDialog(text, name) {
       if (keep) {
         const seen = new Set((p.transactions || []).map(x => `${x.date}|${x.description}|${x.amount}`));
         const fresh = parsed.transactions.filter(x => !seen.has(`${x.date}|${x.description}|${x.amount}`)).map(x => ({ ...x, id: uid(), sort: null }));
-        p.transactions = autoSort(p, [...(p.transactions || []), ...fresh]);
+        // Your Category column wins over our guesses; the rest are sorted automatically where clear.
+        p.transactions = autoSort(p, [...(p.transactions || []), ...sortByCategory(p, fresh).transactions]);
       }
       if (bal && parsed.balance) {
         if (bal === 'new') p.accounts.push(cleanAccount({ name: 'Current account', type: 'current', balance: parsed.balance.amount, asOf: parsed.balance.date, source: 'import' }));

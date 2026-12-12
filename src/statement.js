@@ -66,12 +66,15 @@ export function readCSV(text) {
   const h = rows[hi].map(c => c.trim().toLowerCase());
   const col = {
     date: find(h, [/^(transaction |posting |value )?date$/, /date/]),
-    desc: find(h, [/description|narrative|details|payee|merchant|counter ?party|reference|memo|name|transaction$/]),
+    desc: find(h, [/description|narrative|details|reference|memo|transaction$/]),
+    merchant: find(h, [/merchant|payee|counter ?party|^name$|^shop$|^company$/]),
+    category: find(h, [/^category$|categor|^bill$|attached to|^tag|^what (it|was) (is|it)/]),
     amount: find(h, [/^amount|^value$|amount \(/]),
     out: find(h, [/paid out|money out|debit|withdraw|spent|^out$/]),
     in: find(h, [/paid in|money in|credit|deposit|received|^in$/]),
     balance: find(h, [/balance/]),
   };
+  if (col.desc < 0 && col.merchant >= 0) { col.desc = col.merchant; }
   if (col.date < 0 || (col.amount < 0 && col.out < 0 && col.in < 0)) throw new Error('We couldn’t find the columns in this file. It needs a date and an amount (or money in and money out).');
   const transactions = [];
   let balance = null;
@@ -81,14 +84,25 @@ export function readCSV(text) {
     let amount = col.amount >= 0 ? money(r[col.amount]) : null;
     if (amount == null) amount = (money(r[col.in]) || 0) - Math.abs(money(r[col.out]) || 0);
     if (!amount) continue;
-    const description = String(r[col.desc] ?? '').replace(/\s+/g, ' ').trim() || 'Unknown';
-    transactions.push({ date, description, amount: Math.round(amount * 100) / 100 });
+    const clean = v => String(v ?? '').replace(/\s+/g, ' ').trim();
+    const merchant = col.merchant >= 0 ? clean(r[col.merchant]) : '', detail = clean(r[col.desc]);
+    const category = col.category >= 0 ? clean(r[col.category]) : '';
+    const tx = { date, description: merchant || detail || 'Unknown', amount: Math.round(amount * 100) / 100 };
+    if (merchant && detail && detail !== merchant) tx.detail = detail;
+    if (category) tx.category = category.slice(0, 80);
+    transactions.push(tx);
     const b = col.balance >= 0 ? money(r[col.balance]) : null;
     if (b != null && (!balance || date >= balance.date)) balance = { amount: b, date };
   }
   if (!transactions.length) throw new Error('There were no transactions we could read in this file.');
+  // A simple spreadsheet often writes charges as positive amounts. If nothing is negative, read them as money going
+  // out, except rows whose category says it's money in.
+  if (col.amount >= 0 && transactions.every(t => t.amount > 0)) {
+    for (const t of transactions) if (!INCOME_WORDS.test(t.category || '')) t.amount = -t.amount;
+  }
   return { transactions, balance };
 }
+export const INCOME_WORDS = /\b(income|salary|wages|pay|paid in|money in|benefit|universal credit|child benefit|maintenance received|refund)\b/i;
 
 /** OFX/QFX (the 'Money' or 'Quicken' download): one <STMTTRN> per transaction, plus <LEDGERBAL>. */
 export function readOFX(text) {

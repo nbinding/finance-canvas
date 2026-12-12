@@ -60,3 +60,27 @@ test('transactions and rules survive cleaning; junk is dropped', () => {
   assert.deepEqual(p.transactions[0].sort, { kind: 'unplanned', auto: true });
   assert.deepEqual(p.sortRules, { costa: { kind: 'unplanned' } });
 });
+
+import { sortByCategory } from '../src/spending.js';
+test('a category column sorts into bills, budgets, unplanned, income and transfers', () => {
+  const p = plan();
+  const tx = [
+    { id: 'a', date: '2026-12-05', description: 'Octopus', amount: -112, category: 'Octopus Energy' },
+    { id: 'b', date: '2026-12-06', description: 'Tesco', amount: -60, category: 'Food shop' },
+    { id: 'c', date: '2026-12-06', description: 'Costa', amount: -4, category: 'ad-hoc' },
+    { id: 'd', date: '2026-12-06', description: 'Savings', amount: -100, category: 'Transfer' },
+    { id: 'g', date: '2026-12-06', description: 'Bank', amount: -50, category: 'Transfer' },
+    { id: 'e', date: '2026-11-28', description: 'Acme', amount: 1890, category: 'Salary' },
+    { id: 'f', date: '2026-12-07', description: 'Vet', amount: -80, category: 'Pets' },
+  ];
+  p.items.push(cleanItem({ id: 'jt', name: 'Joint account transfer', amount: 200, tier: 'must' }));
+  const r = sortByCategory(p, tx);
+  const k = id => r.transactions.find(t => t.id === id).sort;
+  assert.deepEqual([k('a').kind, k('a').itemId], ['bill', 'energy']);
+  assert.deepEqual([k('b').kind, k('b').itemId], ['budget', 'food']);
+  assert.equal(k('c').kind, 'unplanned');
+  assert.equal(k('d').kind, 'skip', 'Transfer is not spending, even with a bill called "Joint account transfer"');
+  assert.deepEqual([k('e').kind, k('e').itemId], ['income', 'pay']);
+  assert.equal(k('f'), undefined);
+  assert.deepEqual(r.unmatched, ['Pets']);
+});

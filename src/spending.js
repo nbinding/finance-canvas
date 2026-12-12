@@ -6,7 +6,7 @@
 //   skip      not spending: a transfer between your own accounts, a refund, a card repayment from savings
 // Pure functions, tested in Node. Transactions stay in the browser like the rest of the plan.
 
-import { payeeKey } from './statement.js';
+import { payeeKey, INCOME_WORDS } from './statement.js';
 import { monthly, daysBetween, today, startOfMonth } from './engine.js';
 
 export const KINDS = {
@@ -126,4 +126,38 @@ export function insights(plan, from = today()) {
     budgets, bills, thisMonth,
     unplanned: { monthly: sum(unplannedList) / months, count: unplannedList.length, top: [...byPayee.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([name, total]) => ({ name, total })) },
   };
+}
+
+const ADHOC = /\b(ad ?-?hoc|unplanned|one-?off|misc|miscellaneous|other|random)\b/i;
+const TRANSFER_WORDS = /\b(transfer|to savings|from savings|own account|not spending)\b/i;
+
+/**
+ * Sort by the category column of a CSV, if it has one: a bill or budget named in the plan attaches to it; 'ad hoc',
+ * 'unplanned' or 'one-off' is unplanned; income words are money in; 'transfer' isn't spending. Unrecognised
+ * categories are left for the person to sort. Returns { transactions, matched, unmatched: [category names] }.
+ */
+export function sortByCategory(plan, transactions) {
+  const items = (plan.items || []).filter(i => i.status !== 'cancelled');
+  const norm = s => s.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const exact = c => items.find(i => norm(i.name) === norm(c));
+  const partial = c => { const n = norm(c); return n.length > 2 ? items.find(i => norm(i.name).includes(n) || n.includes(norm(i.name))) : null; };
+  const incomeFor = t => items.filter(i => i.tier === 'income').find(i => norm(t.description).includes(norm(i.name)) || norm(i.name).includes(norm(t.description)));
+  let matched = 0;
+  const unmatched = new Set();
+  const out = transactions.map(t => {
+    if (!t.category) return t;
+    // A bill or budget named exactly, then the special words, then a bill or budget whose name contains it.
+    const asItem = item => ({ kind: item.tier === 'income' ? 'income' : item.tier === 'buffer' ? 'budget' : 'bill', itemId: item.id });
+    let sort = null, item = exact(t.category);
+    if (item) sort = asItem(item);
+    else if (TRANSFER_WORDS.test(t.category)) sort = { kind: 'skip' };
+    else if (ADHOC.test(t.category)) sort = { kind: 'unplanned' };
+    else if (INCOME_WORDS.test(t.category) || t.amount > 0) { const inc = incomeFor(t); sort = { kind: 'income', ...(inc ? { itemId: inc.id } : {}) }; }
+    else if ((item = partial(t.category))) sort = asItem(item);
+    else if (/\bbudget\b/i.test(t.category)) { const b = items.find(i => i.tier === 'buffer' && !i.cushion); if (b) sort = { kind: 'budget', itemId: b.id }; }
+    if (sort) { matched++; return { ...t, sort }; }
+    unmatched.add(t.category);
+    return t;
+  });
+  return { transactions: out, matched, unmatched: [...unmatched] };
 }
