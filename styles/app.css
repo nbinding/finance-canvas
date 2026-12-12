@@ -489,7 +489,8 @@ body[data-cls="tablet"] .fc-strip { grid-template-columns: repeat(3, minmax(0, 1
   box-shadow: 0 0 0 1px var(--fc-glass-edge), 0 10px 30px rgb(0 0 0 / .10), 0 0 44px 16px var(--fc-glow);
 }
 .fc-menu { background: var(--fc-glass-strong); }
-.fc-primary { box-shadow: 0 10px 26px rgb(0 0 0 / .14), 0 0 44px 16px var(--fc-glow), var(--fc-accent-edge, 0 0 0 0 transparent); }
+/* Add sits above the panels' soft halos (they'd wash over its colour) and has no halo of its own to spill onto them. */
+.fc-primary { position: relative; z-index: 1; box-shadow: 0 10px 26px rgb(0 0 0 / .14), var(--fc-accent-edge, 0 0 0 0 transparent); }
 .nb-toast { box-shadow: 0 10px 30px rgb(0 0 0 / .18), 0 0 40px 14px var(--fc-glow); }
 .fc-veil { position: fixed; left: 0; right: 0; z-index: 8; pointer-events: none; }
 .fc-veil--top { top: 0; height: 100px; --fc-veil-dir: to top; }
