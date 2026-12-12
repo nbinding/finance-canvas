@@ -285,16 +285,17 @@ button.fc-bd__row:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
 @media (max-width: 480px) { .fc-part { grid-template-columns: minmax(0, 1fr) 110px var(--nb-tap); } }
 
 /* ---------- The Weeks: answer strip, balance line, payment states ---------- */
-.fc-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--nb-line); }
-.fc-answer { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 84px; padding: 10px 14px; border: 0; border-radius: var(--nb-radius-md); background: var(--nb-panel); color: var(--nb-ink); text-align: start; }
-.fc-answer:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
-.fc-answer__q { font-size: var(--nb-text-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--nb-muted); }
+/* The three answers read as one ledger row: hairline rules between them, no fills, no card chrome. */
+.fc-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0 6px; border-bottom: 1px solid var(--nb-line); }
+.fc-answer { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 92px; padding: 14px 16px; border: 0; border-radius: 0; background: none; color: var(--nb-ink); text-align: start; transition: background-color .15s; }
+.fc-answer + .fc-answer { border-left: 1px solid var(--nb-line); }
+.fc-answer:hover { background: var(--nb-panel); }
+.fc-answer__q { display: flex; align-items: center; gap: 8px; font-size: var(--nb-text-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--nb-muted); }
 .fc-answer strong { font-family: var(--nb-font-display); font-weight: var(--nb-weight-heading); font-size: 1.6rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .fc-answer strong small { font-family: var(--nb-font-body); font-size: var(--nb-text-sm); color: var(--nb-muted); }
 .fc-answer > small { font-size: var(--nb-text-sm); color: var(--nb-muted); }
-/* The tightest point is marked by shape: a hatched edge, never red. */
-.fc-answer[data-tight="true"] { box-shadow: inset 6px 0 0 0 var(--nb-ink); }
-.fc-answer[data-tight="true"] strong::before { content: ''; display: inline-block; width: 14px; height: 14px; margin-right: 8px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--nb-ink); vertical-align: .1em; }
+/* Below zero is said in words, in a solid ink tag beside the label: never red, never a coloured edge. */
+.fc-answer__flag { padding: 2px 8px; border-radius: var(--nb-radius-pill); background: var(--nb-ink); color: var(--nb-surface); letter-spacing: .04em; }
 .fc-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 14px 12px; padding: 10px 14px; border-radius: var(--nb-radius-md); outline: 2px dotted var(--nb-ink); outline-offset: -2px; font-size: var(--nb-text-sm); }
 .fc-preview p { flex: 1 1 260px; }
 
@@ -466,9 +467,10 @@ select.fc-cell { cursor: pointer; }
 .fc-switch:has(input:checked) .nb-choice__text strong { text-decoration: line-through; }
 .fc-switch:has(input:focus-visible) { outline: 3px solid var(--nb-ring); outline-offset: 2px; }
 .fc-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-@media (max-width: 520px) { .fc-row2 { grid-template-columns: minmax(0, 1fr); } .fc-strip { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .fc-row2 { grid-template-columns: minmax(0, 1fr); } .fc-strip { grid-template-columns: minmax(0, 1fr); } .fc-answer + .fc-answer { border-left: 0; border-top: 1px solid var(--nb-line); } }
 body[data-cls="mobile"] .fc-strip { grid-template-columns: minmax(0, 1fr); }
-body[data-cls="mobile"] .fc-answer { min-height: 0; }
+body[data-cls="mobile"] .fc-answer { min-height: 0; padding: 12px 10px; }
+body[data-cls="mobile"] .fc-answer + .fc-answer { border-left: 0; border-top: 1px solid var(--nb-line); }
 body[data-cls="tablet"] .fc-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* ---------- Glass: controls that float over the canvas ----------
@@ -657,12 +659,11 @@ body[data-preview="mobile"] :is(.fc-toolbar, .fc-dock) { left: 50%; right: auto;
 .fc-year__big { font-family: var(--nb-font-display); font-weight: var(--nb-weight-display); font-size: clamp(2.2rem, 3.2vw, 3rem); line-height: 1.05; letter-spacing: var(--nb-tracking-display, -0.02em); font-variant-numeric: tabular-nums; }
 .fc-year__big[data-short="true"]::before { content: ''; display: inline-block; width: .42em; height: .42em; margin-right: .28em; border-radius: 50%; box-shadow: inset 0 0 0 .08em var(--nb-ink); vertical-align: .18em; }
 .fc-year__all { font-size: var(--nb-text-sm); color: var(--nb-muted); }
-.fc-year__low { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 10px; margin-top: 12px; padding: 10px 12px; border: 0; border-radius: var(--nb-radius-md); background: var(--nb-panel); color: var(--nb-ink); text-align: start; }
-.fc-year__low .fc-year__eyebrow { grid-column: 1 / -1; }
+.fc-year__low { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 10px; margin-top: 12px; padding: 10px 2px 4px; border: 0; border-top: 1px solid var(--nb-line); border-radius: 0; background: none; color: var(--nb-ink); text-align: start; }
+.fc-year__low .fc-year__eyebrow { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
 .fc-year__low strong { font-family: var(--nb-font-display); font-weight: var(--nb-weight-heading); font-size: 1.35rem; font-variant-numeric: tabular-nums; }
-.fc-year__low span:last-child { color: var(--nb-muted); font-size: var(--nb-text-sm); }
-.fc-year__low:hover { box-shadow: inset 0 0 0 1.5px var(--nb-ink); }
-.fc-year__low[data-short="true"] { box-shadow: inset 4px 0 0 var(--nb-ink); }
+.fc-year__low > span:last-child { color: var(--nb-muted); font-size: var(--nb-text-sm); }
+.fc-year__low:hover strong { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .fc-year__stmt { margin-top: 6px; }
 .fc-year__link { align-self: flex-start; text-align: start; padding: 4px 0; border: 0; background: none; color: var(--nb-ink); font: inherit; font-size: var(--nb-text-sm); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
 .fc-year__scroll { min-width: 0; }

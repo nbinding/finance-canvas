@@ -260,7 +260,7 @@ function answerStrip(plan, frame, ctx) {
   const unit = 'this week';
   const lowest = !a.hasAccounts
     ? `<button class="fc-answer" data-act="addAccount"><span class="fc-answer__q">Lowest point</span><strong>Add your accounts</strong><small>to see your balance week by week</small></button>`
-    : `<button class="fc-answer" data-act="breakdown" data-col="${a.lowest.index}" ${a.lowest.balance < 0 ? 'data-tight="true"' : ''}><span class="fc-answer__q">Lowest point</span>
+    : `<button class="fc-answer" data-act="breakdown" data-col="${a.lowest.index}" ${a.lowest.balance < 0 ? 'data-tight="true"' : ''}><span class="fc-answer__q">Lowest point${a.lowest.balance < 0 ? '<span class="fc-answer__flag">Below zero</span>' : ''}</span>
         <strong>${a.lowest.balance < 0 ? `${abs(a.lowest.balance)} short` : `${esc(money(Math.round(a.lowest.balance)))} left`}</strong><small>${esc(a.lowest.label)}</small>
         ${a.lowestAll && Math.abs(a.lowestAll.balance - a.lowest.balance) >= 0.5 ? `<small class="fc-answer__all">${secondIncludes(plan) === 'budgets' ? 'After budgets' : 'All in'}: ${a.lowestAll.balance < 0 ? `${abs(a.lowestAll.balance)} short` : `${esc(money(Math.round(a.lowestAll.balance)))} left`}, ${esc(a.lowestAll.label)}</small>` : ''}</button>`;
   const preview = ctx.whatIf?.size ? `<div class="fc-preview" role="status">
@@ -311,7 +311,7 @@ function yearRibbon(plan, months, days, { second, drillSet, ins }) {
       <p class="fc-year__big" ${end < 0 ? 'data-short="true"' : ''}>${esc(words(end))}</p>
       <p class="fc-year__all">${esc(words(endAll))} once ${second === 'budgets' ? 'budgets are' : 'budgets and buffers are'} spent</p>
       <button class="fc-year__low" data-act="drill" data-month="${lowMonth}" ${low.v < 0 ? 'data-short="true"' : ''}>
-        <span class="fc-year__eyebrow">Tightest day</span><strong>${esc(words(low.v))}</strong><span>${esc(day(low.d.date))}</span></button>
+        <span class="fc-year__eyebrow">Tightest day${low.v < 0 ? '<span class="fc-answer__flag">Below zero</span>' : ''}</span><strong>${esc(words(low.v))}</strong><span>${esc(day(low.d.date))}</span></button>
       ${(() => { const w = netWorth(plan); return w.have !== liquid(plan) || w.owe ? `<button class="fc-year__link fc-year__nw" data-act="accounts">Net worth ${w.total < 0 ? '−' : ''}${esc(money(Math.abs(Math.round(w.total))).replace('−', ''))}</button>` : ''; })()}
       ${ins ? `<div class="fc-year__stmt">${ins.unsorted ? `<button class="fc-year__link" data-act="sort">Sort ${ins.unsorted} ${ins.unsorted === 1 ? 'payment' : 'payments'} from your statement</button>`
         : `<button class="fc-year__link" data-act="spendingInsights">Unplanned spending: ${esc(money(Math.round(ins.unplanned.monthly)))} a month</button>`}</div>` : ''}
