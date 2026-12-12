@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCSV, parseDate, readCSV, readOFX, payeeKey, findRegular } from '../src/statement.js';
+import { parseCSV, parseDate, readCSV, readOFX, readPasted, payeeKey, findRegular } from '../src/statement.js';
 
 test('CSV with quotes, commas in quotes and CRLF', () => {
   assert.deepEqual(parseCSV('a,b\r\n"x, y","he said ""hi"""\r\n'), [['a', 'b'], ['x, y', 'he said "hi"']]);
@@ -56,4 +56,23 @@ test('a simple CSV: merchant, description, positive amounts, category', () => {
   const { transactions } = readCSV(csv);
   assert.deepEqual(transactions.map(t => [t.description, t.amount, t.category]), [['Octopus Energy', -112, 'Octopus Energy'], ['Costa', -4.2, 'Ad hoc'], ['Acme', 1890, 'Income']]);
   assert.equal(transactions[0].detail, 'DD OCTOPUS');
+});
+
+test('pasted rows without a header: date, merchant, amount, category; positive amounts are money out unless income', () => {
+  const r = readPasted('12/12/2026, Tesco, 40.50, Food shop\n11/12/2026,Costa,Coffee with Jo,3.20,Ad hoc\n10/12/2026, Sold bike, 120, Income\nnot a row');
+  assert.deepEqual(r.transactions.map(t => [t.date, t.description, t.amount, t.category]), [
+    ['2026-12-12', 'Tesco', -40.5, 'Food shop'],
+    ['2026-12-11', 'Costa', -3.2, 'Ad hoc'],
+    ['2026-12-10', 'Sold bike', 120, 'Income'],
+  ]);
+  assert.equal(r.transactions[1].detail, 'Coffee with Jo');
+  assert.deepEqual(r.skipped, [4]);
+});
+
+test('pasted rows from a spreadsheet (tabs) and with a header row', () => {
+  assert.equal(readPasted('12/12/2026\tTesco\t-40\n').transactions[0].amount, -40);
+  const h = readPasted('Date,Merchant,Amount\n2026-12-01,Octopus,-96\n');
+  assert.deepEqual(h.transactions.map(t => [t.description, t.amount]), [['Octopus', -96]]);
+  assert.deepEqual(readPasted('').transactions, []);
+  assert.deepEqual(readPasted('12/12/2026, Tesco').skipped, [1]);
 });

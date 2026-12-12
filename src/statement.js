@@ -9,7 +9,9 @@ export function parseCSV(text) {
   const rows = [];
   let row = [], cell = '', q = false;
   const s = String(text).replace(/^﻿/, '');
-  const delim = (s.split('\n')[0].match(/;/g) || []).length > (s.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+  const first = s.split('\n')[0], count = ch => first.split(ch).length - 1;
+  // Commas, or semicolons (some European exports), or tabs (pasted from a spreadsheet).
+  const delim = [';', '\t'].find(ch => count(ch) > count(',')) || ',';
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (q) {
@@ -119,6 +121,36 @@ export function readOFX(text) {
   const lb = String(text).split(/<LEDGERBAL>/i)[1];
   const balance = lb && Number.isFinite(Number(tag(lb, 'BALAMT'))) ? { amount: Number(tag(lb, 'BALAMT')), date: parseDate(tag(lb, 'DTASOF')) || transactions.map(t => t.date).sort().at(-1) } : null;
   return { transactions, balance };
+}
+
+const HEADER = ['Date', 'Merchant', 'Description', 'Amount', 'Category'];
+const isAmount = v => /^\s*[-−–(+]?\s*[£$€]?\s*\d[\d,]*(\.\d+)?\)?\s*(CR|DR)?\s*$/i.test(String(v ?? ''));
+/**
+ * Rows typed or pasted in, one per line, with or without a header row. Without one, each line is read as
+ * date, merchant[, description], amount[, category]: the first number after the date is the amount.
+ * Returns { transactions, balance, rows, skipped: [line numbers we couldn't read], csv } so the caller can show progress.
+ */
+export function readPasted(text) {
+  const rows = parseCSV(text);
+  if (!rows.length) return { transactions: [], balance: null, rows: 0, skipped: [], csv: '' };
+  const hasHeader = rows[0].some(c => /date/i.test(c)) && !parseDate(rows[0][0]);
+  if (hasHeader) {
+    try { return { ...readCSV(text), rows: rows.length - 1, skipped: [], csv: text }; }
+    catch { return { transactions: [], balance: null, rows: rows.length - 1, skipped: [], csv: text }; }
+  }
+  const out = [HEADER], skipped = [];
+  rows.forEach((r, n) => {
+    const cells = r.map(c => c.trim());
+    const ai = cells.findIndex((c, i) => i > 0 && isAmount(c));
+    if (!parseDate(cells[0]) || ai < 0) return skipped.push(n + 1);
+    const between = cells.slice(1, ai);
+    out.push([cells[0], between[0] || '', between.slice(1).join(' '), cells[ai], cells.slice(ai + 1).join(' ')]);
+  });
+  const q = s => /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const csv = out.map(r => r.map(q).join(',')).join('\n');
+  if (out.length < 2) return { transactions: [], balance: null, rows: rows.length, skipped, csv };
+  try { return { ...readCSV(csv), rows: rows.length, skipped, csv }; }
+  catch { return { transactions: [], balance: null, rows: rows.length, skipped, csv }; }
 }
 
 export function readStatement(text, name = '') {

@@ -845,3 +845,29 @@ body[data-cls="mobile"] .fc-week .fc-chip__name { white-space: normal; overflow-
 .fc-agenda__past small { font-weight: 400; color: var(--nb-muted); }
 .fc-agenda__past .fc-agenda { padding-top: 0; }
 [data-dir][hidden] { display: none !important; }
+
+/* Paste transactions: a plain box for comma-separated rows, with a live read-back of what we understood. */
+.fc-paste { display: grid; gap: 6px; }
+.fc-paste__cols { display: flex; gap: 0; margin: 0; padding-inline: 14px; font-size: var(--nb-text-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--nb-muted); }
+.fc-paste__cols span + span::before { content: ', '; color: var(--nb-faint); }
+.fc-paste__box { min-height: 9.5em; resize: vertical; line-height: 1.7; white-space: pre; overflow-x: auto; }
+.fc-paste__box::placeholder { color: var(--nb-faint); opacity: .75; }
+.fc-paste__preview:empty { display: none; }
+.fc-paste__rows { list-style: none; margin: 0; padding: 4px 0; border-block: 1px solid var(--nb-line); }
+.fc-paste__rows li { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) auto auto; gap: 12px; align-items: baseline; padding: 6px 2px; font-size: var(--nb-text-sm); }
+.fc-paste__rows li + li { border-top: 1px solid var(--nb-line); }
+.fc-paste__date { color: var(--nb-muted); font-variant-numeric: tabular-nums; }
+.fc-paste__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nb-ink); }
+.fc-paste__cat { color: var(--nb-muted); font-size: var(--nb-text-xs); }
+.fc-paste__amt { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; min-width: 5.5em; }
+.fc-paste__amt[data-in="true"] { color: var(--nb-ink); }
+.fc-paste__amt[data-in="false"] { color: var(--nb-muted); }
+li.fc-paste__more { display: block; color: var(--nb-faint); font-size: var(--nb-text-xs); }
+.fc-paste__skip { margin: 8px 0 0; font-size: var(--nb-text-sm); color: var(--nb-error); }
+@media (max-width: 560px) {
+  .fc-paste__box { white-space: pre-wrap; overflow-x: hidden; }
+  .fc-paste__rows li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+  .fc-paste__date, .fc-paste__cat { font-size: var(--nb-text-xs); }
+  .fc-paste__name { grid-column: 1; grid-row: 1; } .fc-paste__amt { grid-column: 2; grid-row: 1; }
+  .fc-paste__date { grid-column: 1; grid-row: 2; } .fc-paste__cat { grid-column: 2; grid-row: 2; text-align: right; }
+}

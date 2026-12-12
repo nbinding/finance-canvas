@@ -18,7 +18,7 @@ import { ACCENTS, MODES, themeCss, isHex } from './theme.js';
 import { frame as renderFrame, frameTitle, ICONS, per, card, boardCycle } from './render.js';
 import { createStage } from './stage.js';
 import { ASSISTANT_PROMPT } from './assistant.js';
-import { readStatement, findRegular } from './statement.js';
+import { readStatement, readPasted, findRegular } from './statement.js';
 import { autoSort, sortOne, insights, KINDS, sortByCategory } from './spending.js';
 
 const KEY = 'finance-canvas:plan';
@@ -424,6 +424,7 @@ function fileMenu(anchor) {
     { label: 'Save a copy…', hint: 'Download your plan as a file', kbd: KBD('S'), run: exportPlan },
     { label: 'Open a plan file…', kbd: KBD('O'), run: () => $('#fileinput').click() },
     { label: 'Import transactions…', hint: 'A CSV of your own, or a bank statement (CSV or OFX)', run: pickStatement },
+    { label: 'Paste transactions…', hint: 'Type or paste rows: date, merchant, amount, category', run: () => pasteDialog() },
     { label: 'Download a CSV template', hint: 'Date, Merchant, Description, Amount, Category', run: downloadTemplate },
     { label: 'Bring in from your AI assistant…', run: assistantDialog },
     '-',
@@ -479,6 +480,7 @@ function addMenu(anchor) {
     { label: 'Something coming up…', hint: 'A one-off on a date, like a settlement', run: () => eventDialog(null) },
     '-',
     { label: 'Import transactions…', hint: 'A CSV of your own, or a bank statement (CSV or OFX)', run: pickStatement },
+    { label: 'Paste transactions…', hint: 'Type or paste rows: date, merchant, amount, category', run: () => pasteDialog() },
     { label: 'Suggestions from your AI assistant…', run: assistantDialog },
   ]);
   openMenu(anchor, [
@@ -1701,6 +1703,55 @@ function downloadTemplate() {
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'finance-canvas-transactions.csv' });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   toast('Template saved. Amounts can be positive; Category is a bill or budget name, Ad hoc, Income or Transfer.', 5000);
+}
+
+/**
+ * Paste or type transactions, one per line, comma separated (tabs from a spreadsheet work too). A header row is
+ * optional. The rows are read as you type, then go through the same import as a file. The draft survives closing.
+ */
+let pasteDraft = '';
+function pasteDialog() {
+  const items = state.plan.items.filter(i => i.status !== 'cancelled');
+  const bill = items.find(i => !['income', 'buffer'].includes(i.tier)), budget = items.find(i => i.tier === 'buffer' && !i.cushion);
+  const d = new Date(today() + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC' });
+  const example = [`${d}, Tesco, 42.10, ${budget?.name || 'Food shop'}`, `${d}, ${bill?.name || 'Octopus Energy'}, ${(bill?.amount || 96).toFixed(2)}, ${bill?.name || 'Octopus Energy'}`, `${d}, Sold the old bike, 120, Income`].join('\n');
+  const close = dialog('Paste transactions', `<form class="nb-stack" id="pasteform">
+      <p class="nb-small">One per line, separated by commas. Paste from a spreadsheet or type them in, and press Enter for the next row.</p>
+      <div class="fc-paste">
+        <p class="fc-paste__cols" aria-hidden="true"><span>Date</span><span>Merchant</span><span>Amount</span><span>Category</span></p>
+        <textarea class="nb-textarea nb-textarea--mono fc-paste__box" id="pastecsv" rows="7" spellcheck="false" autocomplete="off" autocapitalize="off" data-nb-autofocus
+          aria-label="Transactions: date, merchant, amount, category. One per line." aria-describedby="pastehint" placeholder="${esc(example)}">${esc(pasteDraft)}</textarea>
+      </div>
+      <p class="nb-small" id="pastehint">Category is a bill or budget in your plan, Ad hoc, Income or Transfer. Positive amounts count as money out unless the category is Income. A description can go between the merchant and the amount.</p>
+      <div class="fc-paste__preview" id="pastepreview" role="status" aria-live="polite"></div>
+      <div class="nb-dialog__actions"><button class="nb-button" id="pastego" disabled>Continue</button></div>
+    </form>`, { wide: true });
+  const box = $('#pastecsv'), preview = $('#pastepreview'), go = $('#pastego');
+  let read = null;
+  const update = () => {
+    pasteDraft = box.value;
+    read = readPasted(box.value);
+    const tx = read.transactions, n = tx.length;
+    go.disabled = !n;
+    go.textContent = n ? `Continue with ${n} ${n === 1 ? 'transaction' : 'transactions'}` : 'Continue';
+    const skipped = read.skipped.length ? `<p class="fc-paste__skip">${read.skipped.length === 1 ? 'Line' : 'Lines'} ${esc(read.skipped.slice(0, 6).join(', '))}${read.skipped.length > 6 ? '…' : ''} ${read.skipped.length === 1 ? 'needs' : 'need'} a date and an amount.</p>` : '';
+    const shown = tx.slice(-5);
+    preview.innerHTML = n ? `<ul class="fc-paste__rows">${tx.length > shown.length ? `<li class="fc-paste__more">${tx.length - shown.length} more above</li>` : ''}${shown.map(t => `<li>
+        <span class="fc-paste__date">${esc(fmtDay(t.date))}</span><span class="fc-paste__name">${esc(t.description)}</span>
+        <span class="fc-paste__cat">${esc(t.category || 'To sort')}</span><span class="fc-paste__amt" data-in="${t.amount > 0}">${t.amount > 0 ? '+' : '−'}${esc(money(Math.abs(t.amount)))}</span></li>`).join('')}</ul>${skipped}`
+      : skipped;
+  };
+  box.addEventListener('input', update);
+  box.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!go.disabled) $('#pasteform').requestSubmit(); } });
+  $('#pasteform').addEventListener('submit', e => {
+    e.preventDefault();
+    if (!read?.transactions.length) return;
+    const csv = read.csv;
+    pasteDraft = '';
+    close();
+    statementDialog(csv, 'pasted.csv');
+  });
+  update();
 }
 
 /**
