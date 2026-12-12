@@ -474,8 +474,15 @@ function viewMenu(anchor) {
   ]);
 }
 function addMenu(anchor) {
-  // The table's Add is the same dialog as a cell's + Add; accounts, imports and AI are links at its foot.
-  if (FOCUS) return addHereDialog();
+  if (FOCUS) return openMenu(anchor, [
+    { label: 'A cost or money in…', run: () => itemDialog(null) },
+    { label: 'An account…', run: () => accountDialog(null) },
+    { label: 'Something coming up…', hint: 'A one-off on a date, like a settlement', run: () => eventDialog(null) },
+    '-',
+    { label: 'Import transactions…', hint: 'A CSV of your own, or a bank statement (CSV or OFX)', run: pickStatement },
+    { label: 'Paste transactions…', hint: 'Type or paste rows: date, merchant, amount, category', run: () => pasteDialog() },
+    { label: 'Suggestions from your AI assistant…', run: assistantDialog },
+  ]);
   openMenu(anchor, [
     { label: 'A cost or money in…', run: () => itemDialog(null) },
     { label: 'An account…', run: () => accountDialog(null) },
@@ -1349,94 +1356,58 @@ function checkpointDialog({ date, amount, label }) {
  * The + in a week: in the past, something that really happened (a transaction, sorted into this row);
  * in the future, a one-off payment or money in on a date in that week.
  */
-/**
- * The one Add dialog, from the toolbar or from a cell's + Add. Money out or in, a name, an amount, a date and how often.
- * From a cell, the date stays inside that week or month and the row starts as the cell's row. A date before today
- * that happens just once is something that already happened, so it's recorded as a transaction (and can say which
- * bill, budget or income it was part of); anything else is added to the plan as a payment.
- */
-const EVERY = { weekly: 'every week', fortnightly: 'every 2 weeks', 'four-weekly': 'every 4 weeks', monthly: 'every month', quarterly: 'every 3 months', annual: 'every year' };
-function addHereDialog({ tier, start, end, past } = {}) {
-  const inCell = !!start, last = inCell ? addDays(end, -1) : '';
-  const cellPast = past === 'true';
-  const def = !inCell ? today() : cellPast ? last : (start > today() ? start : today());
+function addHereDialog({ tier, start, end, past }) {
+  const isPast = past === 'true', last = addDays(end, -1);
+  const def = isPast ? last : (start > today() ? start : today());
   const outTiers = TIERS.filter(x => x.id !== 'income');
   const startIn = tier === 'income';
   const items = state.plan.items.filter(i => i.status !== 'cancelled');
+  // In the past, say what it was part of (a bill or budget in this row) or that it was ad hoc.
   const partOf = tid => {
     const list = items.filter(i => i.tier !== 'income' && (!tid || i.tier === tid));
     const firstDefault = tid === 'buffer' ? list.find(i => !i.cushion) : null;
     return `<option value="">Unplanned (ad hoc)</option>${list.map(i => `<option value="${esc(i.id)}" ${firstDefault?.id === i.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}`;
   };
-  const row0 = tier && tier !== 'income' ? tier : inCell ? 'buffer' : 'must';
-  const freqs = Object.entries(FREQUENCIES).map(([k, f]) => `<option value="${k}" ${k === 'once' ? 'selected' : ''}>${k === 'once' ? 'Just once' : f.label[0].toUpperCase() + f.label.slice(1)}</option>`).join('');
-  const intro = !inCell ? 'Something going out or coming in: once, or regularly.'
-    : cellPast ? `Something that went in or out between ${esc(fmtLong(start))} and ${esc(fmtLong(last))}.`
-    : `Something going out or coming in between ${esc(fmtLong(start))} and ${esc(fmtLong(last))}.`;
-  const close = dialog(cellPast ? 'Add a transaction' : 'Add', `<form class="nb-stack fc-form" id="ahform" novalidate>
-      <p class="nb-small">${intro}</p>
+  const close = dialog(isPast ? 'Add a transaction' : 'Add a one-off', `<form class="nb-stack fc-form" id="ahform" novalidate>
+      <p class="nb-small">${isPast ? `Something that went in or out between ${esc(fmtLong(start))} and ${esc(fmtLong(last))}.` : `A one-off between ${esc(fmtLong(start))} and ${esc(fmtLong(last))}. For something regular, use Add a cost or money in.`}</p>
       <fieldset class="fc-fieldset"><legend class="nb-sr-only">Money out or in</legend><div class="nb-segmented" role="radiogroup">
         <label class="fc-seg-radio"><input type="radio" name="dir" value="out" ${startIn ? '' : 'checked'}><span>Money out</span></label>
         <label class="fc-seg-radio"><input type="radio" name="dir" value="in" ${startIn ? 'checked' : ''}><span>Money in</span></label></div></fieldset>
-      ${field('What is it?', '<input class="nb-input" name="name" autocomplete="off" data-nb-autofocus>')}
+      ${field('What was it?', '<input class="nb-input" name="name" autocomplete="off" data-nb-autofocus>')}
       ${moneyField('amount', '', 'Amount')}
-      <div class="fc-row2">
-        ${field('Date', `<input class="nb-input" type="date" name="date" value="${def}" ${inCell ? `min="${start}" max="${last}"` : ''}>`)}
-        ${cellPast ? '' : field('How often', `<select class="nb-select" name="frequency">${freqs}</select>`)}
-      </div>
+      ${field('Date', `<input class="nb-input" type="date" name="date" value="${def}" min="${start}" max="${last}">`)}
       <div data-dir="out" class="nb-stack">
-        ${field('Row', `<select class="nb-select" name="tier">${outTiers.map(x => `<option value="${x.id}" ${x.id === row0 ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`)}
-        <div data-when="past">${field('Part of', `<select class="nb-select" name="item">${partOf(row0)}</select>`, 'A bill or budget it belongs to, or ad hoc spending.')}</div>
+        ${field('Row', `<select class="nb-select" name="tier">${outTiers.map(x => `<option value="${x.id}" ${x.id === (tier && tier !== 'income' ? tier : 'buffer') ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`)}
+        ${isPast ? field('Part of', `<select class="nb-select" name="item">${partOf(tier && tier !== 'income' ? tier : 'buffer')}</select>`, 'A bill or budget it belongs to, or ad hoc spending.') : ''}
       </div>
       <div data-dir="in" class="nb-stack">
-        <div data-when="past">${field('Part of', `<select class="nb-select" name="income"><option value="">Ad hoc money in (a refund, a sale, a gift)</option>${items.filter(i => i.tier === 'income').map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('')}</select>`)}</div>
-        <p class="nb-small" data-when="plan">It goes in Money in.</p>
+        ${isPast ? field('Part of', `<select class="nb-select" name="income"><option value="">Ad hoc money in (a refund, a sale, a gift)</option>${items.filter(i => i.tier === 'income').map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('')}</select>`) : '<p class="nb-small">It goes in Money in, as a one-off.</p>'}
       </div>
-      <p class="nb-small" id="ahnote" aria-live="polite"></p>
       <p class="nb-field__error" id="aherr" role="alert" hidden></p>
       <div class="nb-dialog__actions"><button class="nb-button">Add</button></div>
-      ${inCell ? '' : `<p class="fc-also"><span>Or add</span><button type="button" class="nb-text-button" data-also="account">An account</button><button type="button" class="nb-text-button" data-also="import">A statement</button><button type="button" class="nb-text-button" data-also="paste">Pasted rows</button><button type="button" class="nb-text-button" data-also="ai">AI suggestions</button></p>`}
     </form>`);
   const form = $('#ahform'); wireWords(form);
   const dir = () => form.querySelector('[name="dir"]:checked').value;
-  const freq = () => form.frequency?.value || 'once';
-  // Already happened: a past week's cell, or a one-off dated before today.
-  const isPast = () => cellPast || (freq() === 'once' && form.date.value && form.date.value < today());
-  const sync = () => {
-    form.querySelectorAll('[data-dir]').forEach(el => { el.hidden = el.dataset.dir !== dir(); });
-    form.querySelectorAll('[data-when]').forEach(el => { el.hidden = (el.dataset.when === 'past') !== isPast(); });
-    const f = freq();
-    $('#ahnote').textContent = isPast() ? 'Before today, so it’s recorded as something that happened.' : f === 'once' ? '' : `First on ${form.date.value ? fmtLong(form.date.value) : 'this date'}, then ${EVERY[f] || FREQUENCIES[f].label}. You can add more detail in Payments.`;
-  };
+  const sync = () => form.querySelectorAll('[data-dir]').forEach(el => { el.hidden = el.dataset.dir !== dir(); });
   form.addEventListener('change', e => {
-    if (e.target.name === 'tier') form.item.innerHTML = partOf(e.target.value);
-    sync();
-  });
-  form.date.addEventListener('input', sync);
-  form.addEventListener('click', e => {
-    const k = e.target.closest('[data-also]')?.dataset.also; if (!k) return;
-    close();
-    ({ account: () => accountDialog(null), import: pickStatement, paste: () => pasteDialog(), ai: assistantDialog })[k]();
+    if (e.target.name === 'dir') sync();
+    if (e.target.name === 'tier' && isPast) form.item.innerHTML = partOf(e.target.value);
   });
   sync();
   form.addEventListener('submit', e => {
     e.preventDefault();
     const fd = new FormData(form), name = String(fd.get('name') || '').trim(), v = Math.abs(Number(String(fd.get('amount')).replace(/[£,\s]/g, ''))), d = fd.get('date');
-    const isIn = dir() === 'in', tr = isIn ? 'income' : fd.get('tier'), f = freq();
+    const isIn = dir() === 'in', tr = isIn ? 'income' : fd.get('tier');
     const err = $('#aherr');
-    const badDate = !d || (inCell && !(d >= start && d < end));
-    if (!name || !v || badDate || (f !== 'once' && d < today())) {
-      err.textContent = !name ? 'Give it a name.' : !v ? 'Add the amount.' : badDate ? (inCell ? 'Pick a date in this week.' : 'Pick a date.') : 'For something regular, pick the next date it’s due: today or later.';
-      err.hidden = false; return;
-    }
+    if (!name || !v || !(d >= start && d < end)) { err.textContent = !name ? 'Give it a name.' : !v ? 'Add the amount.' : 'Pick a date in this week.'; err.hidden = false; return; }
     close();
-    const done = `Added ${name}${isIn ? ' (money in)' : ''}${f === 'once' ? ` on ${fmtLong(d)}` : `, ${EVERY[f] || FREQUENCIES[f].label}`}`;
-    if (isPast()) {
+    const done = `Added ${name}${isIn ? ' (money in)' : ''} on ${fmtLong(d)}`;
+    if (isPast) {
       const link = isIn ? fd.get('income') : fd.get('item');
       const it = link ? items.find(i => i.id === link) : null;
       const sort = isIn ? { kind: 'income', ...(it ? { itemId: it.id } : {}) } : it ? { kind: it.tier === 'buffer' ? 'budget' : 'bill', itemId: it.id } : { kind: 'unplanned' };
       commit(p => { (p.transactions ||= []).push({ id: uid(), date: d, description: name, amount: isIn ? v : -v, sort }); }, done);
-    } else commit(p => { p.items.push(cleanItem({ name, amount: v, frequency: f, tier: tr, nextDate: d })); }, done);
+    } else commit(p => { p.items.push(cleanItem({ name, amount: v, frequency: 'once', tier: tr, nextDate: d })); }, done);
   });
 }
 
