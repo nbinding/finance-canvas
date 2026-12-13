@@ -1366,10 +1366,12 @@ function addHereDialog({ tier, start, end, past }) {
   const startIn = tier === 'income';
   const items = state.plan.items.filter(i => i.status !== 'cancelled');
   // In the past, say what it was part of (a bill or budget in this row) or that it was ad hoc.
-  const partOf = tid => {
-    const list = items.filter(i => i.tier !== 'income' && (!tid || i.tier === tid));
-    const firstDefault = tid === 'buffer' ? list.find(i => !i.cushion) : null;
-    return `<option value="">Unplanned (ad hoc)</option>${list.map(i => `<option value="${esc(i.id)}" ${firstDefault?.id === i.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}`;
+  // Every bill and budget, grouped by row with the chosen row first, so a payment can be linked to any of them.
+  const partOf = (tid, keep) => {
+    const groups = [...outTiers].sort((a, b) => (b.id === tid) - (a.id === tid))
+      .map(t => [t, items.filter(i => i.tier === t.id)]).filter(([, list]) => list.length);
+    const pick = keep !== undefined ? keep : tid === 'buffer' ? items.find(i => i.tier === 'buffer' && !i.cushion)?.id : '';
+    return `<option value="">Unplanned (ad hoc)</option>${groups.map(([t, list]) => `<optgroup label="${esc(t.label)}">${list.map(i => `<option value="${esc(i.id)}" ${pick === i.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</optgroup>`).join('')}`;
   };
   const close = dialog(isPast ? 'Add a transaction' : 'Add a one-off', `<form class="nb-stack fc-form" id="ahform" novalidate>
       <p class="nb-small">${isPast ? `Something that went in or out between ${esc(fmtLong(start))} and ${esc(fmtLong(last))}.` : `A one-off between ${esc(fmtLong(start))} and ${esc(fmtLong(last))}. For something regular, use Add a cost or money in.`}</p>
@@ -1381,7 +1383,7 @@ function addHereDialog({ tier, start, end, past }) {
       ${field('Date', `<input class="nb-input" type="date" name="date" value="${def}" min="${start}" max="${last}">`)}
       <div data-dir="out" class="nb-stack">
         ${field('Row', `<select class="nb-select" name="tier">${outTiers.map(x => `<option value="${x.id}" ${x.id === (tier && tier !== 'income' ? tier : 'buffer') ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`)}
-        ${isPast ? field('Part of', `<select class="nb-select" name="item">${partOf(tier && tier !== 'income' ? tier : 'buffer')}</select>`, 'A bill or budget it belongs to, or ad hoc spending.') : ''}
+        ${isPast ? field('Part of', `<select class="nb-select" name="item">${partOf(tier && tier !== 'income' ? tier : 'buffer')}</select>`, items.some(i => i.tier !== 'income') ? 'A bill or budget it belongs to, or ad hoc spending.' : 'There are no bills or budgets in your plan yet to link it to. Add them with + Add at the top.') : ''}
       </div>
       <div data-dir="in" class="nb-stack">
         ${isPast ? field('Part of', `<select class="nb-select" name="income"><option value="">Ad hoc money in (a refund, a sale, a gift)</option>${items.filter(i => i.tier === 'income').map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('')}</select>`) : '<p class="nb-small">It goes in Money in, as a one-off.</p>'}
@@ -1394,7 +1396,10 @@ function addHereDialog({ tier, start, end, past }) {
   const sync = () => form.querySelectorAll('[data-dir]').forEach(el => { el.hidden = el.dataset.dir !== dir(); });
   form.addEventListener('change', e => {
     if (e.target.name === 'dir') sync();
-    if (e.target.name === 'tier' && isPast) form.item.innerHTML = partOf(e.target.value);
+    const itemSel = form.elements.namedItem('item');
+    if (e.target.name === 'tier' && isPast) itemSel.innerHTML = partOf(e.target.value, itemSel.value);
+    // Linking to a bill or budget puts it in that bill's row.
+    if (e.target.name === 'item' && e.target.value) { const it = items.find(i => i.id === e.target.value); if (it) form.elements.namedItem('tier').value = it.tier; }
   });
   sync();
   form.addEventListener('submit', e => {
